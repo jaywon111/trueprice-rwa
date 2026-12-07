@@ -1,157 +1,176 @@
-const CMC = 'https://pro-api.coinmarketcap.com/v5/real-world-assets';
-const KEY_HEADER = 'X-CMC_PRO_API_KEY';
-const ASSET_TYPES = ['commodity', 'stock', 'government_security', 'etf'];
-const SAMPLE_LIMIT = 4800;
+const CMC_BASE_URL = 'https://pro-api.coinmarketcap.com';
+const LIVE_TYPES = ['commodity', 'stock'];
 
-class UpstreamError extends Error {
-  constructor(status, message) {
-    super(message);
-    this.status = status;
-  }
+function toPositiveNumber(value) {
+  const num = Number(value);
+  return Number.isFinite(num) && num > 0 ? num : null;
 }
 
-function send(res, status, body) {
-  res.statusCode = status;
-  res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Cache-Control', status === 200 ? 's-maxage=60, stale-while-revalidate=30' : 'no-store');
-  res.end(JSON.stringify(body));
-}
+function extractTokens(rawAsset) {
+  const list = Array.isArray(rawAsset?.tokens)
+    ? rawAsset.tokens
+    : Array.isArray(rawAsset?.rwa_tokens)
+      ? rawAsset.rwa_tokens
+      : [];
 
-function redact(text, apiKey) {
-  return text.replaceAll(apiKey, '[redacted]');
-}
-
-async function getCmc(url, apiKey) {
-  const signal = AbortSignal.timeout(10_000);
-  let response;
-  let payload;
-  try {
-    response = await fetch(url, {
-      headers: { Accept: 'application/json', [KEY_HEADER]: apiKey },
-      redirect: 'manual',
-      signal,
-    });
-    payload = await response.json();
-  } catch {
-    if (!response || response.ok) {
-      if (signal.aborted) throw new UpstreamError(504, 'CoinMarketCap did not respond in time.');
-      throw new UpstreamError(502, response ? 'CoinMarketCap returned invalid JSON.' : 'Could not reach CoinMarketCap.');
-    }
-  }
-
-  if (!response.ok) {
-    const message = payload?.status?.error_message ?? payload?.error ?? payload?.message;
-    throw new UpstreamError(response.status, redact(
-      typeof message === 'string' ? message : `CoinMarketCap returned HTTP ${response.status}.`,
-      apiKey,
-    ));
-  }
-
-  return payload;
-}
-
-function rwaAssets(payload, endpoint) {
-  const data = payload?.data;
-  const assets = Array.isArray(data) ? data : data?.rwa_assets;
-  if (!Array.isArray(assets)) {
-    throw new UpstreamError(502, `CoinMarketCap returned an unexpected ${endpoint} response.`);
-  }
-  return assets;
-}
-
-function firstSix(assets) {
-  const selected = new Map();
-  for (const asset of assets) {
-    const id = String(asset?.rwa_id);
-    if (/^\d+$/.test(id) && !selected.has(id)) selected.set(id, asset);
-    if (selected.size === 6) break;
-  }
-  if (assets.length && !selected.size) {
-    throw new UpstreamError(502, 'CoinMarketCap returned asset records without RWA IDs.');
-  }
-  return selected;
-}
-
-function positivePrice(value) {
-  return Number.isFinite(value) && value > 0 ? value : null;
-}
-
-function normalize(quote, listedAsset) {
-  const usd = Array.isArray(quote.quotes) ? quote.quotes.find((entry) => entry?.symbol === 'USD') : undefined;
-  const tokens = (Array.isArray(quote.tokens) ? quote.tokens : [])
-    .map((token) => ({
-      symbol: token?.symbol ?? null,
-      name: token?.name ?? null,
-      issuerName: token?.issuer_name ?? null,
-      price: positivePrice(token?.price),
-    }))
-    .filter((token) => token.price !== null)
+  return list
+    .map((t) => {
+      const price = toPositiveNumber(
+        t?.price ??
+          t?.usd_price ??
+          t?.quote?.USD?.price ??
+          t?.quotes?.USD?.price
+      );
+      if (!price) return null;
+      return {
+        symbol: t?.symbol || t?.ticker || '',
+        name: t?.name || t?.symbol || 'Token',
+        issuerName: t?.issuer_name || t?.issuerName || t?.issuer || '',
+        price,
+      };
+    })
+    .filter(Boolean)
     .sort((a, b) => a.price - b.price);
+}
 
-  // Market listings don't provide a benchmark price for the underlying asset.
-  const currency = quote.tradfi_currency;
-  const topLevelTradfiPrice = currency == null || String(currency).trim().toUpperCase() === 'USD'
-    ? positivePrice(quote.tradfi_price) ?? positivePrice(quote.tradfi_market_price)
-    : null;
+function normalizeAsset(rawAsset, fallbackType) {
+  if (!rawAsset || typeof rawAsset !== 'object') return null;
+
+  const rwaId = rawAsset.rwa_id ?? rawAsset.id ?? rawAsset.rwaId;
+  if (rwaId === undefined || rwaId === null) return null;
+
+  const tokens = extractTokens(rawAsset);
+  const directPrice = toPositiveNumber(
+    rawAsset.tokenized_price ??
+      rawAsset.tokenizedPrice ??
+      rawAsset.price ??
+      rawAsset.quote?.USD?.price ??
+      rawAsset.quotes?.USD?.price
+  );
+  const tokenizedPrice = directPrice ?? tokens[0]?.price ?? null;
+  if (!tokenizedPrice) return null;
+
+  const tradfiPrice = toPositiveNumber(
+    rawAsset.tradfi_price ??
+      rawAsset.tradfiPrice ??
+      rawAsset.underlying_price ??
+      rawAsset.reference_price
+  );
+
+  const cheapestToken = tokens[0] ?? null;
+  const mostExpensiveToken =
+    tokens.length > 1 ? tokens[tokens.length - 1] : null;
 
   return {
-    rwaId: quote.rwa_id,
-    name: quote.name ?? listedAsset?.name ?? null,
-    symbol: quote.symbol ?? listedAsset?.symbol ?? null,
-    assetType: quote.asset_type ?? listedAsset?.asset_type ?? null,
-    tokenizedPrice: positivePrice(usd?.average_tokenized_price) ?? positivePrice(quote.average_tokenized_price),
-    tradfiPrice: positivePrice(usd?.tradfi_price) ?? positivePrice(usd?.tradfi_market_price) ?? topLevelTradfiPrice,
-    lastUpdated: quote.last_updated ?? usd?.last_updated ?? null,
+    rwaId: String(rwaId),
+    name: rawAsset.name || rawAsset.symbol || `Asset ${rwaId}`,
+    symbol: rawAsset.symbol || '',
+    assetType: rawAsset.asset_type || rawAsset.assetType || fallbackType,
+    tokenizedPrice,
+    tradfiPrice,
     tokens,
-    cheapestToken: tokens[0] ?? null,
-    mostExpensiveToken: tokens.length > 1 ? tokens[tokens.length - 1] : null,
+    cheapestToken,
+    mostExpensiveToken,
+    lastUpdated:
+      rawAsset.last_updated ||
+      rawAsset.lastUpdated ||
+      rawAsset.quote?.USD?.last_updated ||
+      null,
   };
 }
 
-function requestSample(url) {
-  return { url, headers: { Accept: 'application/json', [KEY_HEADER]: '[redacted]' } };
-}
-
-function responseSample(payload, apiKey) {
-  const json = redact(JSON.stringify(payload, null, 2), apiKey);
-  return { json: json.slice(0, SAMPLE_LIMIT), truncated: json.length > SAMPLE_LIMIT };
+async function fetchJson(url, apiKey) {
+  const response = await fetch(url, {
+    headers: {
+      Accept: 'application/json',
+      'X-CMC_PRO_API_KEY': apiKey,
+    },
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const msg = data?.status?.error_message || `CMC request failed (${response.status})`;
+    throw new Error(msg);
+  }
+  return data;
 }
 
 export default async function handler(req, res) {
-  const apiKey = process.env.CMC_API_KEY?.trim();
+  res.setHeader('Cache-Control', 's-maxage=60, stale-while-revalidate=30');
+
+  const apiKey = process.env.CMC_API_KEY;
   if (!apiKey) {
-    return send(res, 500, {
-      error: 'Missing CMC_API_KEY environment variable. Add it to .env locally or Vercel Environment Variables.',
+    return res.status(500).json({
+      error: 'Missing CMC_API_KEY environment variable.',
     });
   }
 
-  if (req.method !== 'GET') {
-    res.setHeader('Allow', 'GET');
-    return send(res, 405, { error: 'Use GET to request RWA quotes.' });
-  }
-
-  const types = new URL(req.url, 'http://localhost').searchParams.getAll('type');
-  const type = types[0] ?? 'commodity';
-  if (types.length > 1 || !ASSET_TYPES.includes(type)) {
-    return send(res, 400, { error: `Invalid type. Choose one of: ${ASSET_TYPES.join(', ')}.` });
-  }
+  const requestedType = String(req.query?.type || 'all').toLowerCase();
+  const typesToFetch = LIVE_TYPES.includes(requestedType)
+    ? [requestedType]
+    : LIVE_TYPES;
 
   try {
-    const listUrl = `${CMC}/assets/list?asset_type=${type}&limit=12`;
-    const list = await getCmc(listUrl, apiKey);
-    const selected = firstSix(rwaAssets(list, 'asset list'));
+    const collected = [];
+    const seenIds = new Set();
 
-    const quotesUrl = selected.size ? `${CMC}/quotes/latest?rwa_id=${[...selected.keys()].join(',')}` : null;
-    const quotes = quotesUrl ? await getCmc(quotesUrl, apiKey) : null;
-    const latestAssets = quotesUrl ? rwaAssets(quotes, 'latest quotes') : [];
+    for (const type of typesToFetch) {
+      const listUrl = `${CMC_BASE_URL}/v5/real-world-assets/assets/list?asset_type=${encodeURIComponent(type)}&limit=12`;
+      const listData = await fetchJson(listUrl, apiKey);
+      const rawList = Array.isArray(listData?.data?.rwa_assets)
+        ? listData.data.rwa_assets
+        : Array.isArray(listData?.data)
+          ? listData.data
+          : [];
 
-    return send(res, 200, {
-      items: latestAssets.map((quote) => normalize(quote, selected.get(String(quote.rwa_id)))),
-      rawSampleRequest: { list: requestSample(listUrl), quotes: quotesUrl ? requestSample(quotesUrl) : null },
-      rawSampleResponse: { list: responseSample(list, apiKey), quotes: quotesUrl ? responseSample(quotes, apiKey) : null },
+      for (const entry of rawList) {
+        const id = entry?.rwa_id ?? entry?.id;
+        if (id !== undefined && id !== null && !seenIds.has(String(id))) {
+          seenIds.add(String(id));
+          collected.push({ id: String(id), type });
+        }
+        if (collected.length >= 12) break;
+      }
+      if (collected.length >= 12) break;
+    }
+
+    if (collected.length === 0) {
+      return res.status(200).json({ items: [] });
+    }
+
+    const idsParam = collected.map((c) => c.id).join(',');
+    const quotesUrl = `${CMC_BASE_URL}/v5/real-world-assets/quotes/latest?rwa_id=${encodeURIComponent(idsParam)}`;
+    const quotesData = await fetchJson(quotesUrl, apiKey);
+
+    const rawQuotesArray = Array.isArray(quotesData?.data?.rwa_assets)
+      ? quotesData.data.rwa_assets
+      : [];
+
+    const quotesMap = new Map();
+    for (const q of rawQuotesArray) {
+      const qId = q?.rwa_id ?? q?.id;
+      if (qId !== undefined && qId !== null) {
+        quotesMap.set(String(qId), q);
+      }
+    }
+    if (quotesData?.data && typeof quotesData.data === 'object' && !Array.isArray(quotesData.data) && !Array.isArray(quotesData.data.rwa_assets)) {
+      for (const [k, v] of Object.entries(quotesData.data)) {
+        if (v && typeof v === 'object') quotesMap.set(String(k), v);
+      }
+    }
+
+    const items = [];
+    for (const meta of collected) {
+      const quoteObj = quotesMap.get(meta.id);
+      const normalized = normalizeAsset(quoteObj, meta.type);
+      if (normalized) {
+        items.push(normalized);
+      }
+    }
+
+    return res.status(200).json({ items });
+  } catch (err) {
+    return res.status(502).json({
+      error: err?.message || 'Failed to fetch live CoinMarketCap RWA data.',
     });
-  } catch (error) {
-    if (error instanceof UpstreamError) return send(res, error.status, { error: error.message });
-    return send(res, 500, { error: 'Unable to process the CoinMarketCap response.' });
   }
 }
