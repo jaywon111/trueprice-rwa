@@ -1,0 +1,59 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-paper: #f5f7f3;
+  --color-sheet: #fcfdfa;
+  --color-ink: #132b24;
+  --color-muted: #4d6259;
+  --color-rule: #d4ded6;
+  --color-wash: #eaf0e9;
+  --color-pine: #245845;
+  --color-pine-dark: #153e30;
+  --color-error-ink: #873b29;
+  --color-error-wash: #f8ece6;
+}
+
+@layer base {
+  body {
+    @apply bg-paper text-ink antialiased;
+  }
+
+  ::selection {
+    @apply bg-pine text-white;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-pine);
+    outline-offset: 3px;
+  }
+
+  button:not(:disabled), summary {
+    cursor: pointer;
+  }
+}
+
+@layer components {
+  .wrap {
+    @apply mx-auto w-full max-w-6xl px-4 sm:px-8 lg:px-12;
+  }
+
+  .sheet {
+    @apply min-w-0 rounded-lg border border-rule bg-sheet;
+  }
+
+  .filter {
+    @apply min-h-11 rounded-md border border-rule bg-sheet px-2.5 py-2 text-sm font-medium text-muted
+      hover:border-pine hover:text-ink sm:px-4
+      motion-safe:transition motion-safe:duration-150 motion-safe:active:translate-y-px;
+  }
+
+  .filter[aria-pressed='true'] {
+    @apply border-pine bg-pine text-white hover:bg-pine-dark;
+  }
+
+  .button {
+    @apply inline-flex min-h-11 items-center justify-center rounded-md border border-pine px-4 py-2 text-sm font-medium
+      text-pine hover:bg-wash disabled:cursor-not-allowed disabled:border-rule disabled:text-muted
+      disabled:hover:bg-transparent motion-safe:transition motion-safe:duration-150 motion-safe:active:translate-y-px;
+  }
+}
