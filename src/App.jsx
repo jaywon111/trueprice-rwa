@@ -1,303 +1,382 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 const CATEGORIES = [
-  { type: 'all', label: 'All Live Assets' },
-  { type: 'commodity', label: 'Gold & Metals' },
-  { type: 'stock', label: 'Company Stocks' },
+  { type: 'all', label: 'All Live Assets', icon: 'grid' },
+  { type: 'commodity', label: 'Gold & Metals', short: 'Commodities', icon: 'metal' },
+  { type: 'stock', label: 'Company Stocks', short: 'Stocks', icon: 'stock' },
+  { type: 'government_security', label: 'US Gov Bonds', short: 'Government securities', icon: 'bank' },
+  { type: 'etf', label: 'Index Funds', short: 'Funds', icon: 'fund' },
 ];
-
+const CATEGORY_BY_TYPE = new Map(CATEGORIES.map((category) => [category.type, category]));
 const PRESETS = [50, 100, 500, 1000];
 
-function isPositivePrice(val) {
-  const n = Number(val);
-  return Number.isFinite(n) && n > 0;
+const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+const cents = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+const smallPrices = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 4 });
+const unitsFormat = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 5, maximumFractionDigits: 6 });
+const percent = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 2 });
+const utcDate = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'medium', timeZone: 'UTC' });
+
+const ICONS = {
+  mark: <path d="M4 17h5V9H4zm11 0h5V5h-5zM3 21h18" />,
+  grid: <path d="M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm10 0h6v6h-6z" />,
+  metal: <path d="M6 8h12l3 8H3l3-8Zm2 4h8m-3-7h3" />,
+  stock: <path d="M3 4v16h17M6 14l5-5 4 3 5-6m-4 0h4v4" />,
+  bank: <path d="M3 9h18L12 4 3 9Zm3 3v5m6-5v5m6-5v5M3 20h18" />,
+  fund: <path d="m12 4 8 4-8 4-8-4 8-4Zm-8 8 8 4 8-4M4 16l8 4 8-4" />,
+  refresh: <path d="M20 6v5h-5M4 18v-5h5m10.3-2.4A7.5 7.5 0 0 0 6 7.3m-1.3 6.1A7.5 7.5 0 0 0 18 16.7" />,
+  arrow: <path d="M4 12h15m-6-6 6 6-6 6" />,
+  check: <path d="m5 12 4 4L19 6" />,
+  up: <path d="m5 16 6-6 4 4 5-7m-5 0h5v5" />,
+  down: <path d="m5 8 6 6 4-4 5 7m-5 0h5v-5" />,
+  dot: <><circle cx="12" cy="12" r="8" /><path d="M12 12h.01" /></>,
+  code: <path d="m8 6-6 6 6 6m8-12 6 6-6 6m-2-15-4 18" />,
+  chevron: <path d="m6 9 6 6 6-6" />,
+};
+
+function Icon({ name }) {
+  return (
+    <svg className="ui-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      {ICONS[name]}
+    </svg>
+  );
 }
 
-function formatMoney(val) {
-  const n = Number(val);
-  if (!Number.isFinite(n)) return '$0.00';
-  if (n >= 100) {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'USD',
-      maximumFractionDigits: 2,
-    }).format(n);
+function isPositivePrice(value) {
+  return Number.isFinite(value) && value > 0;
+}
+
+function formatPrice(value) {
+  if (value > 0 && value < 0.0001) return '<$0.0001';
+  return (value < 1 ? smallPrices : cents).format(value);
+}
+
+function formatSpend(value) {
+  return (Number.isInteger(value) ? dollars : cents).format(value);
+}
+
+function parseSpend(value) {
+  const text = value.trim().replace(/^\$\s*/, '');
+  if (!/^(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{0,2})?|\.\d{1,2})$/.test(text)) return null;
+  const amount = Number(text.replaceAll(',', ''));
+  return isPositivePrice(amount) && Number.isSafeInteger(Math.round(amount * 100)) ? amount : null;
+}
+
+function tokenLabel(token) {
+  return token.symbol || token.name || token.issuerName;
+}
+
+function DealNote({ tone, icon, title, children }) {
+  return (
+    <div className="deal-note" data-tone={tone}>
+      <Icon name={icon} />
+      <div className="min-w-0">
+        <p className="deal-title">{title}</p>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function PriceComparison({ item, amount }) {
+  const { tokenizedPrice, tradfiPrice, cheapestToken, mostExpensiveToken } = item;
+  if (isPositivePrice(tradfiPrice)) {
+    const spread = (tokenizedPrice - tradfiPrice) / tradfiPrice;
+    const higher = spread > 0.01;
+    const lower = spread < -0.01;
+    const difference = amount === null ? null : Math.abs(amount * (1 - tradfiPrice / tokenizedPrice));
+    return (
+      <DealNote tone={higher ? 'caution' : lower ? 'discount' : 'good'}
+        icon={higher ? 'up' : lower ? 'down' : 'check'}
+        title={higher ? 'Above market' : lower ? 'Below market' : 'Fair price'}>
+        <p>{higher || lower
+          ? `${percent.format(Math.abs(spread))} ${higher ? 'higher' : 'lower'} than market.`
+          : 'Within 1% of the market price.'}</p>
+        {(higher || lower) && isPositivePrice(difference) && (
+          <p>{formatPrice(difference)} {higher ? 'more' : 'less'} for the same number of units.</p>
+        )}
+      </DealNote>
+    );
   }
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 4,
-  }).format(n);
-}
 
-function formatUnits(val) {
-  if (!Number.isFinite(val) || val <= 0) return '0';
-  if (val >= 10) return val.toFixed(2);
-  if (val >= 0.01) return val.toFixed(4);
-  return val.toFixed(6);
+  if (isPositivePrice(cheapestToken?.price) && isPositivePrice(mostExpensiveToken?.price)) {
+    const tied = cheapestToken.price === mostExpensiveToken.price;
+    const low = tokenLabel(cheapestToken);
+    const high = tokenLabel(mostExpensiveToken);
+    return (
+      <DealNote tone="best" icon="check" title={tied ? 'Listed prices match' : 'Lowest unit price'}>
+        <p>
+          {low && <><strong>{low}</strong>{' '}</>}{formatPrice(cheapestToken.price)}
+          {' vs. '}{high && <>{high}{' '}</>}{formatPrice(mostExpensiveToken.price)}
+        </p>
+        <p>Units may represent different amounts of the asset.</p>
+      </DealNote>
+    );
+  }
+
+  return <DealNote tone="neutral" icon="dot" title="Latest quoted price" />;
 }
 
 function AssetCard({ item, amount }) {
-  const {
-    name,
-    symbol,
-    tokenizedPrice,
-    tradfiPrice,
-    cheapestToken,
-    mostExpensiveToken,
-  } = item;
-
-  const validAmount = isPositivePrice(amount) ? Number(amount) : 100;
-  const units = validAmount / tokenizedPrice;
-
-  const hasTradfi = isPositivePrice(tradfiPrice);
-  const hasIssuerComparison =
-    isPositivePrice(cheapestToken?.price) &&
-    isPositivePrice(mostExpensiveToken?.price) &&
-    Number(mostExpensiveToken.price) > Number(cheapestToken.price);
-
-  let dealBanner = null;
-
-  if (hasTradfi) {
-    const pctDiff = ((tokenizedPrice - tradfiPrice) / tradfiPrice) * 100;
-    const dollarDiff = Math.abs(validAmount / tokenizedPrice - validAmount / tradfiPrice) * tradfiPrice;
-
-    if (pctDiff > 1) {
-      dealBanner = {
-        tone: 'bg-red-100 text-red-950 border-red-400',
-        text: `Overpriced by ${formatMoney(dollarDiff)} vs. market (${pctDiff.toFixed(1)}% higher) — Wait or compare`,
-      };
-    } else if (pctDiff < -1) {
-      dealBanner = {
-        tone: 'bg-sky-100 text-sky-950 border-sky-400',
-        text: `Discounted by ${formatMoney(dollarDiff)} vs. market (${Math.abs(pctDiff).toFixed(1)}% lower) — Good deal`,
-      };
-    } else {
-      dealBanner = {
-        tone: 'bg-emerald-100 text-emerald-950 border-emerald-400',
-        text: 'Fair Price — Matches market price',
-      };
-    }
-  } else if (hasIssuerComparison) {
-    const cheapPrice = Number(cheapestToken.price);
-    const highPrice = Number(mostExpensiveToken.price);
-    const savedDollars = Math.max(
-      0,
-      (validAmount / cheapPrice - validAmount / highPrice) * cheapPrice
-    );
-    const cheapLabel = cheapestToken.symbol || cheapestToken.name;
-    const highLabel = mostExpensiveToken.symbol || mostExpensiveToken.name;
-
-    dealBanner = {
-      tone: 'bg-emerald-100 text-emerald-950 border-emerald-400',
-      text: `Best Pick: Buy ${cheapLabel} at ${formatMoney(cheapPrice)} — Save ${formatMoney(savedDollars)} vs. ${highLabel} (${formatMoney(highPrice)})`,
-    };
-  } else {
-    dealBanner = {
-      tone: 'bg-emerald-100 text-emerald-950 border-emerald-400',
-      text: `Live Price ${formatMoney(tokenizedPrice)} — Ready to buy`,
-    };
-  }
+  const { name, symbol, assetType, tokenizedPrice, tradfiPrice } = item;
+  const category = CATEGORY_BY_TYPE.get(assetType);
+  const units = amount === null ? null : amount / tokenizedPrice;
+  const hasMarket = isPositivePrice(tradfiPrice);
 
   return (
-    <article className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-      <div>
-        <div className="flex items-baseline justify-between gap-3">
-          <h3 className="text-xl font-bold text-slate-900 sm:text-2xl">{name}</h3>
-          {symbol && (
-            <span className="rounded-md bg-slate-100 px-2.5 py-1 text-sm font-bold tracking-wide text-slate-700">
-              {symbol}
-            </span>
-          )}
+    <article className="asset-card" aria-labelledby={`asset-${item.rwaId}`}>
+      <div className="asset-identity">
+        <span className="asset-icon" data-category={assetType}><Icon name={category.icon} /></span>
+        <div className="min-w-0">
+          <h3 id={`asset-${item.rwaId}`}>{name}</h3>
+          <p className="asset-meta">{symbol && symbol !== name && <><strong>{symbol}</strong> <span aria-hidden="true">·</span> </>}{category.short}</p>
         </div>
-
-        <p className="mt-3 text-lg font-semibold text-slate-800 sm:text-xl">
-          Average Price: <span className="tabular-nums text-slate-950">{formatMoney(tokenizedPrice)}</span>
-        </p>
-
-        <p className="mt-2 text-lg leading-relaxed text-slate-700">
-          Your <span className="font-semibold text-slate-900">{formatMoney(validAmount)}</span> buys{' '}
-          <span className="font-bold tabular-nums text-slate-950">{formatUnits(units)}</span> units right now.
-        </p>
-
-        {hasTradfi && (
-          <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-3 text-sm sm:text-base">
-            <div>
-              <div className="text-slate-600">Token Price</div>
-              <div className="font-bold tabular-nums text-slate-900">{formatMoney(tokenizedPrice)}</div>
-            </div>
-            <div>
-              <div className="text-slate-600">Market Price</div>
-              <div className="font-bold tabular-nums text-slate-900">{formatMoney(tradfiPrice)}</div>
-            </div>
-          </div>
+      </div>
+      <div className="asset-values">
+        <dl className="unit-quotes" data-market={hasMarket}>
+          <div><dt>{hasMarket ? 'Digital unit price' : 'Average unit price'}</dt><dd>{formatPrice(tokenizedPrice)}</dd></div>
+          {hasMarket && <div><dt>Market unit price</dt><dd>{formatPrice(tradfiPrice)}</dd></div>}
+        </dl>
+        {isPositivePrice(units) && (
+          <p className="buying-power">
+            <span>Your {formatSpend(amount)} buys</span>
+            <span><strong>{units < 0.000001 ? '<0.000001' : unitsFormat.format(units)}</strong> {units === 1 ? 'unit' : 'units'}</span>
+          </p>
         )}
       </div>
-
-      <div className={`mt-4 rounded-xl border px-4 py-3 text-base font-bold leading-snug sm:text-lg ${dealBanner.tone}`}>
-        {dealBanner.text}
-      </div>
+      <PriceComparison item={item} amount={amount} />
     </article>
+  );
+}
+
+function SpendCalculator({ value, amount, onChange }) {
+  const invalid = amount === null;
+  return (
+    <div className="spend-card">
+      <div className="spend-label-row">
+        <label htmlFor="spend-input">How much are you spending?<span className="sr-only"> In US dollars.</span></label>
+        <span className="currency-label" aria-hidden="true">USD</span>
+      </div>
+      <div className="spend-field" data-invalid={invalid}>
+        <span aria-hidden="true">$</span>
+        <input id="spend-input" type="text" inputMode="decimal" autoComplete="off" value={value}
+          onChange={(event) => onChange(event.target.value.replace(/^\s*\$\s*/, ''))}
+          aria-invalid={invalid || undefined} aria-describedby="spend-hint" />
+      </div>
+      <div className="spend-presets" role="group" aria-label="Preset budgets">
+        {PRESETS.map((preset) => (
+          <button key={preset} type="button" className="preset" aria-pressed={amount === preset}
+            onClick={() => onChange(String(preset))}>
+            {dollars.format(preset)}
+          </button>
+        ))}
+      </div>
+      <p id="spend-hint" className="spend-hint" role="status">
+        {invalid ? 'Enter at least $0.01, using dollars and cents.' : 'Buying power updates as you type.'}
+      </p>
+    </div>
+  );
+}
+
+function JudgeProof({ snapshot }) {
+  const [open, setOpen] = useState(false);
+  const fetchedTime = Date.parse(snapshot?.fetchedAt);
+  const hasProof = Number.isFinite(fetchedTime) && Array.isArray(snapshot?.rawSampleRequest);
+  const counts = snapshot?.counts;
+
+  return (
+    <details className="judge-proof" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary className="proof-trigger">
+        <Icon name="code" />
+        Judge's Proof
+        <Icon name="chevron" />
+      </summary>
+      {open && (
+        <div className="proof-panel">
+          {hasProof ? (
+            <>
+              <dl className="proof-counts">
+                <div><dt>Last fetched (UTC)</dt><dd><time dateTime={snapshot.fetchedAt}>{utcDate.format(fetchedTime)}</time></dd></div>
+                {counts && <>
+                  <div><dt>IDs requested</dt><dd>{counts.requested}</dd></div>
+                  <div><dt>Quotes received</dt><dd>{counts.quoted}</dd></div>
+                  <div><dt>Priced assets</dt><dd>{counts.priced}</dd></div>
+                </>}
+              </dl>
+              <h2>CoinMarketCap requests</h2>
+              <ul className="proof-urls">
+                {snapshot.rawSampleRequest.map((url) => (
+                  <li key={url}><span>GET</span><code>{url}</code></li>
+                ))}
+              </ul>
+              <h2>Sanitized response excerpt</h2>
+              <pre className="proof-payload" tabIndex={0} aria-label="Sanitized CoinMarketCap response"><code>
+                {JSON.stringify(snapshot.rawSampleResponse, null, 2)}
+              </code></pre>
+            </>
+          ) : <p>No completed CoinMarketCap request to show yet.</p>}
+        </div>
+      )}
+    </details>
+  );
+}
+
+function LoadingPrices() {
+  return (
+    <div className="asset-grid" aria-hidden="true">
+      {[0, 1, 2].map((slot) => (
+        <div key={slot} className="asset-card loading-card">
+          <span /><span /><span />
+        </div>
+      ))}
+    </div>
   );
 }
 
 export default function App() {
   const [selectedType, setSelectedType] = useState('all');
   const [spendInput, setSpendInput] = useState('100');
-  const [items, setItems] = useState([]);
+  const [snapshot, setSnapshot] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [errorMsg, setErrorMsg] = useState('');
-
-  const parsedAmount = Number(spendInput);
-  const amount =
-    Number.isFinite(parsedAmount) && parsedAmount >= 0.01
-      ? parsedAmount
-      : 100;
-
-  async function loadPrices(typeToLoad) {
-    setLoading(true);
-    setErrorMsg('');
-    try {
-      const res = await fetch(`/api/rwa?type=${encodeURIComponent(typeToLoad)}`);
-      const data = await res.json();
-      if (!res.ok || data?.error) {
-        throw new Error(data?.error || 'Could not load live prices.');
-      }
-      setItems(Array.isArray(data?.items) ? data.items : []);
-    } catch (err) {
-      setErrorMsg(err?.message || 'Could not load live prices.');
-      setItems([]);
-    } finally {
-      setLoading(false);
-    }
-  }
+  const [failed, setFailed] = useState(false);
+  const [requestId, setRequestId] = useState(0);
+  const allFilter = useRef(null);
+  const amount = parseSpend(spendInput);
 
   useEffect(() => {
-    loadPrices(selectedType);
-  }, [selectedType]);
+    const controller = new AbortController();
+    async function loadPrices() {
+      try {
+        const response = await fetch('/api/rwa?type=all', { signal: controller.signal });
+        const payload = await response.json();
+        if (!response.ok || !Array.isArray(payload?.items)) throw new Error('Prices unavailable');
+        if (controller.signal.aborted) return;
+        setSnapshot({
+          ...payload,
+          items: payload.items.filter((item) => item?.rwaId && item.name && item.assetType !== 'all'
+            && CATEGORY_BY_TYPE.has(item.assetType) && isPositivePrice(item.tokenizedPrice)),
+        });
+      } catch {
+        if (!controller.signal.aborted) setFailed(true);
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }
+    loadPrices();
+    return () => controller.abort();
+  }, [requestId]);
+
+  function refresh() {
+    setLoading(true);
+    setFailed(false);
+    setRequestId((id) => id + 1);
+  }
+
+  function showAll() {
+    setSelectedType('all');
+    allFilter.current?.focus();
+  }
+
+  const isAll = selectedType === 'all';
+  const category = CATEGORY_BY_TYPE.get(selectedType);
+  const items = snapshot?.items ?? [];
+  const visibleItems = isAll ? items : items.filter((item) => item.assetType === selectedType);
+  const unavailable = snapshot?.unavailableTypes ?? [];
+  const unavailableLabels = CATEGORIES.filter(({ type }) => unavailable.includes(type)).map(({ label }) => label);
+  const categoryUnavailable = !isAll && unavailable.includes(selectedType);
+  const initialLoad = loading && !snapshot;
+  const initialError = failed && !snapshot;
+  const count = visibleItems.length;
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-4 sm:px-6">
-          <span className="text-xl font-extrabold tracking-tight text-slate-950 sm:text-2xl">
+    <>
+      <header className="site-header">
+        <div className="wrap header-row">
+          <a className="skip-link" href="#main-content">Skip to content</a>
+          <a className="wordmark" href="/" aria-label="TruePrice home">
+            <span className="wordmark-icon"><Icon name="mark" /></span>
             TruePrice
+          </a>
+          <span className="source-mark" data-connected={Boolean(snapshot && !failed && !loading)}>
+            <span aria-hidden="true" />
+            CoinMarketCap data
           </span>
-          <button
-            type="button"
-            onClick={() => loadPrices(selectedType)}
-            className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100"
-          >
-            Refresh prices
-          </button>
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl space-y-8 px-4 py-8 sm:px-6">
-        <div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-slate-950 sm:text-3xl">
-            Find the best digital gold &amp; stock deals
-          </h1>
-          <p className="mt-1.5 text-lg text-slate-600">
-            Enter how much you want to spend and see which option gives you the best value.
-          </p>
-        </div>
-
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-          <label
-            htmlFor="spend-input"
-            className="block text-xl font-bold text-slate-900"
-          >
-            How much money are you spending? ($)
-          </label>
-
-          <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center">
-            <div className="relative flex-1">
-              <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-2xl font-bold text-slate-500">
-                $
-              </span>
-              <input
-                id="spend-input"
-                type="number"
-                inputMode="decimal"
-                min="0.01"
-                step="any"
-                value={spendInput}
-                onChange={(e) => setSpendInput(e.target.value)}
-                className="h-14 w-full rounded-xl border border-slate-300 bg-slate-50 pl-10 pr-4 text-2xl font-bold tabular-nums text-slate-950 focus:border-slate-900 focus:bg-white focus:outline-none"
-              />
-            </div>
-
-            <div className="grid grid-cols-4 gap-2 sm:w-auto">
-              {PRESETS.map((preset) => {
-                const active = Number(spendInput) === preset;
-                return (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => setSpendInput(String(preset))}
-                    className={`h-14 rounded-xl px-3.5 text-lg font-bold tabular-nums transition ${
-                      active
-                        ? 'bg-slate-900 text-white'
-                        : 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-100'
-                    }`}
-                  >
-                    ${preset.toLocaleString()}
-                  </button>
-                );
-              })}
-            </div>
+      <main className="wrap main-content" id="main-content" tabIndex={-1}>
+        <section className="intro" aria-labelledby="intro-heading" data-enter>
+          <div className="intro-copy">
+            <h1 id="intro-heading">Compare real-world asset prices.</h1>
+            <p>See what your budget buys in digital gold, stocks, bonds and funds.</p>
           </div>
-
-          <div className="mt-6">
-            <div className="mb-2.5 text-base font-bold text-slate-700">
-              Choose what to view:
-            </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              {CATEGORIES.map((cat) => {
-                const isActive = selectedType === cat.type;
-                return (
-                  <button
-                    key={cat.type}
-                    type="button"
-                    onClick={() => setSelectedType(cat.type)}
-                    className={`min-h-14 rounded-xl px-4 py-3 text-lg font-bold transition ${
-                      isActive
-                        ? 'bg-emerald-700 text-white shadow-sm'
-                        : 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-100'
-                    }`}
-                  >
-                    {cat.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          <SpendCalculator value={spendInput} amount={amount} onChange={setSpendInput} />
         </section>
 
-        <section>
-          {loading ? (
-            <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-lg font-semibold text-slate-600">
-              Loading live prices…
+        <section className="market" aria-labelledby="market-heading">
+          <div className="market-toolbar">
+            <div>
+              <h2 id="market-heading">Live prices</h2>
+              <p className="result-count" role="status">
+                {initialLoad ? 'Connecting to CoinMarketCap…' : initialError ? 'Prices unavailable' : `${count} ${count === 1 ? 'asset' : 'assets'} shown`}
+              </p>
             </div>
-          ) : errorMsg ? (
-            <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-lg font-semibold text-red-900">
-              {errorMsg}
-            </div>
-          ) : items.length === 0 ? (
-            <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-lg font-semibold text-slate-600">
-              No live assets available right now.
-            </div>
-          ) : (
-            <div className="grid gap-5 md:grid-cols-2">
-              {items.map((item) => (
-                <AssetCard key={item.rwaId} item={item} amount={amount} />
-              ))}
-            </div>
+            <button type="button" className="button refresh-button" onClick={refresh} disabled={loading}>
+              <Icon name="refresh" /> {loading && snapshot ? 'Refreshing…' : 'Refresh prices'}
+            </button>
+          </div>
+          <div className="category-grid" role="group" aria-label="Asset categories">
+            {CATEGORIES.map(({ type, label, icon }) => (
+              <button key={type} type="button" className="category-button" aria-pressed={selectedType === type}
+                ref={type === 'all' ? allFilter : undefined} onClick={() => setSelectedType(type)}>
+                <Icon name={icon} /><span>{label}</span>
+              </button>
+            ))}
+          </div>
+
+          {failed && snapshot && <p className="market-notice" role="status">Couldn’t refresh prices. Showing the last successful update.</p>}
+          {isAll && unavailableLabels.length > 0 && (
+            <p className="market-notice" role="status">Couldn’t load some categories: {unavailableLabels.join(', ')}.</p>
           )}
+          <div className="market-results" aria-busy={loading}>
+            {initialLoad ? <LoadingPrices /> : initialError ? (
+              <div className="empty-state">
+                <Icon name="refresh" />
+                <div><h3>Live prices couldn’t load</h3><p>Try again to reconnect to CoinMarketCap.</p></div>
+                <button type="button" className="button button-primary" onClick={refresh}>Try again</button>
+              </div>
+            ) : count === 0 ? (
+              <div className="empty-state">
+                <Icon name={category.icon} />
+                <div>
+                  <h3>{isAll ? 'No live prices available' : categoryUnavailable
+                    ? `Couldn’t load ${category.label}` : `No live prices for ${category.label}`}</h3>
+                  <p>{isAll ? 'Try refreshing in a moment.' : categoryUnavailable
+                    ? 'You can still compare prices from the other categories.'
+                    : 'CoinMarketCap did not return a usable quote for this category in the latest update.'}</p>
+                </div>
+                {!isAll && (
+                  <button type="button" className="button button-primary" onClick={showAll}>
+                    View All Live Assets <Icon name="arrow" />
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="asset-grid">
+                {visibleItems.map((item) => <AssetCard key={item.rwaId} item={item} amount={amount} />)}
+              </div>
+            )}
+          </div>
         </section>
       </main>
-    </div>
+
+      <footer className="wrap site-footer">
+        <div className="footer-inner">
+          <p>Prices and buying power are estimates before fees.</p>
+          <JudgeProof snapshot={snapshot} />
+        </div>
+      </footer>
+    </>
   );
 }
