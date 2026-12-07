@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 
-const CATEGORIES = [
+const CATEGORY_FILTERS = [
   { type: 'all', label: 'All Live Assets', icon: 'grid' },
   { type: 'commodity', label: 'Gold & Metals', short: 'Commodities', icon: 'metal' },
   { type: 'stock', label: 'Company Stocks', short: 'Stocks', icon: 'stock' },
-  { type: 'government_security', label: 'US Gov Bonds', short: 'Government securities', icon: 'bank' },
-  { type: 'etf', label: 'Index Funds', short: 'Funds', icon: 'fund' },
 ];
-const CATEGORY_BY_TYPE = new Map(CATEGORIES.map((category) => [category.type, category]));
+// Keep live quotes from other supported types in All Live Assets without adding dedicated tabs.
+const CATEGORY_BY_TYPE = new Map([
+  ...CATEGORY_FILTERS.map((category) => [category.type, category]),
+  ['government_security', { short: 'Government securities', icon: 'bank' }],
+  ['etf', { short: 'Funds', icon: 'fund' }],
+]);
 const PRESETS = [50, 100, 500, 1000];
 
 const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
@@ -283,7 +286,7 @@ export default function App() {
   const items = snapshot?.items ?? [];
   const visibleItems = isAll ? items : items.filter((item) => item.assetType === selectedType);
   const unavailable = snapshot?.unavailableTypes ?? [];
-  const unavailableLabels = CATEGORIES.filter(({ type }) => unavailable.includes(type)).map(({ label }) => label);
+  const unavailableLabels = CATEGORY_FILTERS.filter(({ type }) => unavailable.includes(type)).map(({ label }) => label);
   const categoryUnavailable = !isAll && unavailable.includes(selectedType);
   const initialLoad = loading && !snapshot;
   const initialError = failed && !snapshot;
@@ -309,7 +312,7 @@ export default function App() {
         <section className="intro" aria-labelledby="intro-heading" data-enter>
           <div className="intro-copy">
             <h1 id="intro-heading">Compare real-world asset prices.</h1>
-            <p>See what your budget buys in digital gold, stocks, bonds and funds.</p>
+            <p>See how many units your budget buys at current prices.</p>
           </div>
           <SpendCalculator value={spendInput} amount={amount} onChange={setSpendInput} />
         </section>
@@ -326,8 +329,8 @@ export default function App() {
               <Icon name="refresh" /> {loading && snapshot ? 'Refreshing…' : 'Refresh prices'}
             </button>
           </div>
-          <div className="category-grid" role="group" aria-label="Asset categories">
-            {CATEGORIES.map(({ type, label, icon }) => (
+          <div className="category-grid md:grid-cols-3!" role="group" aria-label="Asset categories">
+            {CATEGORY_FILTERS.map(({ type, label, icon }) => (
               <button key={type} type="button" className="category-button" aria-pressed={selectedType === type}
                 ref={type === 'all' ? allFilter : undefined} onClick={() => setSelectedType(type)}>
                 <Icon name={icon} /><span>{label}</span>
