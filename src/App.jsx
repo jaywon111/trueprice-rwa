@@ -173,9 +173,46 @@ function IssuerComparison({ rwaId, tokens, amount }) {
   );
 }
 
+const DESCRIPTION_PREVIEW_LENGTH = 120;
+
+function cleanDescription(description) {
+  if (typeof description !== 'string') return '';
+  return description
+    // The API flattens newlines, so heading markers can also appear mid-string.
+    .replace(/(^|\s)#{1,6}(?=\s|$)/g, '$1')
+    .replace(/\*+|__+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function AssetDescription({ description, rwaId, name }) {
+  const [expanded, setExpanded] = useState(false);
+  const descriptionStyle = 'text-sm leading-snug text-muted';
+  if (description.length <= DESCRIPTION_PREVIEW_LENGTH) {
+    return <p className={descriptionStyle}>{description}</p>;
+  }
+
+  const lastSpace = description.lastIndexOf(' ', DESCRIPTION_PREVIEW_LENGTH);
+  const preview = description.slice(0, lastSpace > 0 ? lastSpace : DESCRIPTION_PREVIEW_LENGTH);
+  const descriptionId = `description-${rwaId}`;
+  return (
+    <div className={descriptionStyle}>
+      <p id={descriptionId} hidden={!expanded}>{description}</p>
+      <button type="button" className="group min-h-11 rounded text-left" aria-expanded={expanded}
+        aria-controls={descriptionId} onClick={() => setExpanded((open) => !open)}>
+        {!expanded && preview}
+        <span className="whitespace-nowrap font-semibold text-navy-light underline decoration-rule underline-offset-4 group-hover:decoration-current">
+          {expanded ? 'Show less' : '… More'}<span className="sr-only"> about {name}</span>
+        </span>
+      </button>
+    </div>
+  );
+}
+
 function AssetCard({ item, amount }) {
   const { rwaId, name, symbol, assetType, tokenizedPrice, tradfiPrice, about, nominal, tokens } = item;
   const category = CATEGORY_BY_TYPE.get(assetType);
+  const description = cleanDescription(about?.description);
   const hasAverage = isPositivePrice(tokenizedPrice);
   const hasMarket = isPositivePrice(tradfiPrice);
   const units = hasAverage && amount !== null ? amount / tokenizedPrice : null;
@@ -191,11 +228,11 @@ function AssetCard({ item, amount }) {
             <p className="asset-meta">{symbol && symbol !== name && <><strong>{symbol}</strong> <span aria-hidden="true">·</span> </>}{category.short}</p>
           </div>
         </div>
-        {about?.description && <p className="line-clamp-2 text-sm leading-snug text-muted">{about.description}</p>}
-        {(nominal?.primaryExchange || (!about?.description && nominal?.industry) || about?.website) && (
+        {description && <AssetDescription description={description} rwaId={rwaId} name={name} />}
+        {(nominal?.primaryExchange || (!description && nominal?.industry) || about?.website) && (
           <div className="flex flex-wrap items-center gap-x-3 text-[0.8125rem] text-muted">
             {nominal?.primaryExchange && <span>Listed on {nominal.primaryExchange}</span>}
-            {!about?.description && nominal?.industry && <span>{nominal.industry}</span>}
+            {!description && nominal?.industry && <span>{nominal.industry}</span>}
             {about?.website && (
               <a href={about.website} target="_blank" rel="noopener noreferrer"
                 aria-label={`Official site for ${name} (opens in a new tab)`}
