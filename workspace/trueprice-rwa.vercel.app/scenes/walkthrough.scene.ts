@@ -212,141 +212,145 @@ async function showActionTag(
   );
 }
 
-scene('walkthrough', async ({ page, cursor }) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
+scene(
+  'walkthrough',
+  {
+    title: 'TruePrice RWA Desktop Walkthrough',
+    blurb: 'Budget calculator, multi-issuer RWA comparisons, live category filters, and Judge Proof verification.',
+  },
+  async ({ page, actor }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(600);
 
-  await page.goto('https://trueprice-rwa.vercel.app', {
-    waitUntil: 'networkidle',
-  });
-  await page.waitForTimeout(600);
+    // 1. Intro & Problem
+    await playBeatSequence(page, [
+      {
+        kicker: 'TRUEPRICE RWA · COINMARKETCAP API',
+        headline: 'Tokenized RWAs split prices across issuers & wrappers.',
+        subline: 'Raw tables never tell you what your budget actually buys.',
+        holdMs: 2800,
+      },
+      {
+        kicker: 'LIVE BUYING POWER',
+        headline: 'Turn live CoinMarketCap quotes into clear unit math.',
+        holdMs: 2200,
+      },
+    ]);
 
-  // 1. Intro & Problem (0:00 – 0:15)
-  await playBeatSequence(page, [
-    {
-      kicker: 'TRUEPRICE RWA · COINMARKETCAP API',
-      headline: 'Tokenized RWAs split prices across issuers & wrappers.',
-      subline: 'Raw tables never tell you what your budget actually buys.',
+    await showActionTag(page, {
+      label: 'LIVE RWA DASHBOARD',
+      detail: 'Header, budget calculator & live asset comparison cards',
+      durationMs: 2500,
+    });
+
+    // 2. Budget Calculator & Multi-Issuer Breakdowns
+    await showTextBeat(page, {
+      kicker: 'BUDGET CALCULATOR',
+      headline: 'Tap a preset or type any amount.',
+      subline: 'See exact unit counts across live tokenized assets.',
+      holdMs: 2500,
+    });
+
+    const btn50 = page.getByRole('button', { name: '$50', exact: true });
+    await actor.click(btn50);
+    await page.waitForTimeout(1000);
+
+    const btn500 = page.getByRole('button', { name: '$500', exact: true });
+    await actor.click(btn500);
+    await page.waitForTimeout(1000);
+
+    const btn1000 = page.getByRole('button', { name: '$1,000', exact: true });
+    await actor.click(btn1000);
+    await page.waitForTimeout(1100);
+
+    const spendInput = page.locator('input[type="number"], input[inputmode="numeric"]').first();
+    if (await spendInput.isVisible()) {
+      await actor.click(spendInput);
+      await spendInput.fill('2500');
+      await page.waitForTimeout(1200);
+    }
+
+    await showTextBeat(page, {
+      kicker: 'ISSUER & TOKEN COMPARISON',
+      headline: 'Compare token wrappers & issuers side by side.',
+      subline: 'Lowest unit price is highlighted automatically.',
+      holdMs: 2500,
+    });
+
+    await page.evaluate(() => window.scrollBy({ top: 260, behavior: 'smooth' }));
+    await page.waitForTimeout(1000);
+
+    const goldCard = page.locator('text=Gold').first();
+    await actor.move(goldCard);
+    await showActionTag(page, {
+      label: 'GOLD & METALS',
+      detail: 'Compare wrappers, issuers & lowest unit price',
+      durationMs: 1800,
+    });
+
+    const appleCard = page.locator('text=Apple Inc.').first();
+    await actor.move(appleCard);
+    await showActionTag(page, {
+      label: 'COMPANY STOCKS',
+      detail: 'Different wrappers can represent different underlying amounts',
+      durationMs: 2000,
+    });
+
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'smooth' }));
+    await page.waitForTimeout(800);
+
+    // 3. Live Filters & Resilient Data Handling
+    await showTextBeat(page, {
+      kicker: 'LIVE CATEGORY FILTERS',
+      headline: 'Filter between live categories.',
+      subline: 'Only categories with usable quotes are shown.',
+      holdMs: 2400,
+    });
+
+    const goldFilter = page.getByRole('button', { name: /Gold & Metals/i });
+    await actor.click(goldFilter);
+    await page.waitForTimeout(1800);
+
+    const stocksFilter = page.getByRole('button', { name: /Company Stocks/i });
+    await actor.click(stocksFilter);
+    await page.waitForTimeout(1800);
+
+    const allFilter = page.getByRole('button', { name: /All Live Assets/i });
+    await actor.click(allFilter);
+    await page.waitForTimeout(1400);
+
+    // 4. Judge's Proof Drawer — Live CMC API Verification
+    await showTextBeat(page, {
+      kicker: "JUDGE'S PROOF DRAWER",
+      headline: 'Inspect live CoinMarketCap RWA API calls.',
+      subline: 'UTC fetch time, counts, URLs & sanitized JSON—API key stays on server.',
       holdMs: 2800,
-    },
-    {
-      kicker: 'LIVE BUYING POWER',
-      headline: 'Turn live CoinMarketCap quotes into clear unit math.',
-      holdMs: 2200,
-    },
-  ]);
+    });
 
-  await showActionTag(page, {
-    label: 'LIVE RWA DASHBOARD',
-    detail: 'Header, budget calculator & live asset comparison cards',
-    durationMs: 2500,
-  });
+    await page.evaluate(() =>
+      window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }),
+    );
+    await page.waitForTimeout(1000);
 
-  // 2. Budget Calculator & Multi-Issuer Breakdowns (0:15 – 0:42)
-  await showTextBeat(page, {
-    kicker: 'BUDGET CALCULATOR',
-    headline: 'Tap a preset or type any amount.',
-    subline: 'See exact unit counts across live tokenized assets.',
-    holdMs: 2500,
-  });
+    const judgesProofToggle = page.getByRole('button', { name: /Judge's Proof/i }).first();
+    await actor.click(judgesProofToggle);
+    await page.waitForTimeout(800);
 
-  const btn50 = page.getByRole('button', { name: '$50', exact: true });
-  await cursor.click(btn50);
-  await page.waitForTimeout(1000);
+    await page.evaluate(() =>
+      window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }),
+    );
+    await showActionTag(page, {
+      label: 'VERIFIED CMC ENDPOINTS',
+      detail: 'Server-side API key stays protected',
+      durationMs: 3600,
+    });
 
-  const btn500 = page.getByRole('button', { name: '$500', exact: true });
-  await cursor.click(btn500);
-  await page.waitForTimeout(1000);
-
-  const btn1000 = page.getByRole('button', { name: '$1,000', exact: true });
-  await cursor.click(btn1000);
-  await page.waitForTimeout(1100);
-
-  const spendInput = page.locator('input[type="number"], input[inputmode="numeric"]').first();
-  if (await spendInput.isVisible()) {
-    await cursor.click(spendInput);
-    await spendInput.fill('2500');
-    await page.waitForTimeout(1200);
-  }
-
-  await showTextBeat(page, {
-    kicker: 'ISSUER & TOKEN COMPARISON',
-    headline: 'Compare token wrappers & issuers side by side.',
-    subline: 'Lowest unit price is highlighted automatically.',
-    holdMs: 2500,
-  });
-
-  await page.evaluate(() => window.scrollBy({ top: 260, behavior: 'smooth' }));
-  await page.waitForTimeout(1000);
-
-  const goldCard = page.locator('text=Gold').first();
-  await cursor.moveTo(goldCard);
-  await showActionTag(page, {
-    label: 'GOLD & METALS',
-    detail: 'Compare wrappers, issuers & lowest unit price',
-    durationMs: 1800,
-  });
-
-  const appleCard = page.locator('text=Apple Inc.').first();
-  await cursor.moveTo(appleCard);
-  await showActionTag(page, {
-    label: 'COMPANY STOCKS',
-    detail: 'Different wrappers can represent different underlying amounts',
-    durationMs: 2000,
-  });
-
-  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'smooth' }));
-  await page.waitForTimeout(800);
-
-  // 3. Live Filters & Resilient Data Handling (0:42 – 0:58)
-  await showTextBeat(page, {
-    kicker: 'LIVE CATEGORY FILTERS',
-    headline: 'Filter between live categories.',
-    subline: 'Only categories with usable quotes are shown.',
-    holdMs: 2400,
-  });
-
-  const goldFilter = page.getByRole('button', { name: /Gold & Metals/i });
-  await cursor.click(goldFilter);
-  await page.waitForTimeout(1800);
-
-  const stocksFilter = page.getByRole('button', { name: /Company Stocks/i });
-  await cursor.click(stocksFilter);
-  await page.waitForTimeout(1800);
-
-  const allFilter = page.getByRole('button', { name: /All Live Assets/i });
-  await cursor.click(allFilter);
-  await page.waitForTimeout(1400);
-
-  // 4. Judge's Proof Drawer — Live CMC API Verification (0:58 – 1:18)
-  await showTextBeat(page, {
-    kicker: "JUDGE'S PROOF DRAWER",
-    headline: 'Inspect live CoinMarketCap RWA API calls.',
-    subline: 'UTC fetch time, counts, URLs & sanitized JSON—API key stays on server.',
-    holdMs: 2800,
-  });
-
-  await page.evaluate(() =>
-    window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }),
-  );
-  await page.waitForTimeout(1000);
-
-  const judgesProofToggle = page.getByRole('button', { name: /Judge's Proof/i }).first();
-  await cursor.click(judgesProofToggle);
-  await page.waitForTimeout(800);
-
-  await page.evaluate(() =>
-    window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }),
-  );
-  await showActionTag(page, {
-    label: 'VERIFIED CMC ENDPOINTS',
-    detail: 'Server-side API key stays protected',
-    durationMs: 3600,
-  });
-
-  await showTextBeat(page, {
-    kicker: 'TRUEPRICE RWA',
-    headline: 'Clear RWA buying power. Verified live data.',
-    subline: 'Powered by CoinMarketCap RWA API',
-    holdMs: 2500,
-  });
-});
+    await showTextBeat(page, {
+      kicker: 'TRUEPRICE RWA',
+      headline: 'Clear RWA buying power. Verified live data.',
+      subline: 'Powered by CoinMarketCap RWA API',
+      holdMs: 2500,
+    });
+  },
+);
