@@ -32,15 +32,15 @@ jobs:
 
       - name: Link workspace into skill cache path
         run: |
-          mkdir -p /root/.video-demo
-          ln -sfn "$PWD/workspace/trueprice-rwa.vercel.app" /root/.video-demo/trueprice-rwa.vercel.app
+          mkdir -p "$HOME/.video-demo"
+          ln -sfn "$PWD/workspace/trueprice-rwa.vercel.app" "$HOME/.video-demo/trueprice-rwa.vercel.app"
 
       - name: Run video-demo scene
         env:
           DEMO_VOICE: ${{ inputs.voice }}
         run: |
           ./video-demo/scripts/demo \
-            --project /root/.video-demo/trueprice-rwa.vercel.app \
+            --project "$HOME/.video-demo/trueprice-rwa.vercel.app" \
             --grep "${{ inputs.grep }}"
 
       - name: Upload rendered demo video and stills
