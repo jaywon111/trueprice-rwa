@@ -1,125 +1,352 @@
-import { scene } from 'video-demo/scene';
+import { scene } from 'video-demo';
+import type { Page } from '@playwright/test';
 
-scene(
-  'walkthrough',
+interface TextBeatOptions {
+  kicker: string;
+  headline: string;
+  subline?: string;
+  holdMs?: number;
+  fadeMs?: number;
+}
+
+interface CalloutBadgeOptions {
+  label: string;
+  detail?: string;
+  durationMs?: number;
+}
+
+const OVERLAY_ID = 'tp-kinetic-overlay';
+const CALLOUT_ID = 'tp-kinetic-callout';
+
+async function showTextBeat(
+  page: Page,
   {
-    title: 'TruePrice RWA Walkthrough',
-    blurb:
-      'Compare live tokenized RWA prices, issuer unit differences, budget buying power, category filters, and live refreshes.',
-  },
-  async ({ actor, page, shot }) => {
-    await actor.settle();
+    kicker,
+    headline,
+    subline,
+    holdMs = 2400,
+    fadeMs = 240,
+  }: TextBeatOptions,
+): Promise<void> {
+  await page.evaluate(
+    ({ kicker, headline, subline, fadeMs, overlayId }) => {
+      document.getElementById(overlayId)?.remove();
 
-    // Opening framing & hook (wide view, no zoom)
-    await actor.say(
-      'Want to compare live tokenized real-world asset prices, issuer unit differences, and dollar buying power in plain English?'
-    );
+      const overlay = document.createElement('div');
+      overlay.id = overlayId;
+      Object.assign(overlay.style, {
+        position: 'fixed',
+        inset: '0',
+        zIndex: '999999',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '48px',
+        background: 'rgba(10, 18, 34, 0.92)',
+        backdropFilter: 'blur(12px)',
+        color: '#F8FAFC',
+        fontFamily: 'Inter, system-ui, -apple-system, sans-serif',
+        textAlign: 'center',
+        opacity: '0',
+        transform: 'translateY(10px) scale(0.985)',
+        transition: `opacity ${fadeMs}ms cubic-bezier(0.16, 1, 0.3, 1), transform ${fadeMs}ms cubic-bezier(0.16, 1, 0.3, 1)`,
+        pointerEvents: 'none',
+      });
 
-    await actor.say(
-      'Introducing TruePrice. Tokenized gold, silver, and stocks sit across different issuers, and raw tables do not show what your budget actually buys.'
-    );
+      const kickerEl = document.createElement('div');
+      kickerEl.textContent = kicker;
+      Object.assign(kickerEl.style, {
+        fontSize: '12px',
+        fontWeight: '700',
+        letterSpacing: '0.14em',
+        textTransform: 'uppercase',
+        color: '#FBBF24',
+        background: 'rgba(245, 158, 11, 0.14)',
+        border: '1px solid rgba(245, 158, 11, 0.35)',
+        padding: '6px 14px',
+        borderRadius: '999px',
+        marginBottom: '20px',
+      });
 
-    await actor.say(
-      'TruePrice uses CoinMarketCap real-world asset quotes to turn live prices into clear buying-power math.'
-    );
-    await shot('overview');
+      const headlineEl = document.createElement('h1');
+      headlineEl.textContent = headline;
+      Object.assign(headlineEl.style, {
+        fontSize: '42px',
+        fontWeight: '800',
+        lineHeight: '1.15',
+        letterSpacing: '-0.025em',
+        maxWidth: '820px',
+        margin: '0',
+        color: '#FFFFFF',
+      });
 
-    // Preset budget buttons: $50 -> $100 -> $500 -> $1,000
-    const budgetBar = page
-      .locator('button', { hasText: '$50' })
-      .first()
-      .locator('xpath=ancestor::*[self::div or self::section][1]');
+      overlay.appendChild(kickerEl);
+      overlay.appendChild(headlineEl);
 
-    await actor.click(page.getByRole('button', { name: '$50', exact: true }));
-    await actor.settle();
-    await actor.click(page.getByRole('button', { name: '$100', exact: true }));
-    await actor.settle();
-    await actor.click(page.getByRole('button', { name: '$500', exact: true }));
-    await actor.settle();
-    await actor.click(page.getByRole('button', { name: '$1,000', exact: true }));
-    await actor.settle();
+      if (subline) {
+        const sublineEl = document.createElement('p');
+        sublineEl.textContent = subline;
+        Object.assign(sublineEl.style, {
+          fontSize: '19px',
+          fontWeight: '500',
+          lineHeight: '1.5',
+          maxWidth: '680px',
+          margin: '16px 0 0',
+          color: '#CBD5E1',
+        });
+        overlay.appendChild(sublineEl);
+      }
 
-    await actor.spotlight(
-      budgetBar,
-      'Pick a preset amount or type any custom budget, and TruePrice calculates fractional units across tokenized commodities and stocks.',
-      { scale: 1.45, stay: true }
-    );
-    await shot('preset-budgets');
+      document.body.appendChild(overlay);
+      requestAnimationFrame(() => {
+        overlay.style.opacity = '1';
+        overlay.style.transform = 'translateY(0) scale(1)';
+      });
+    },
+    { kicker, headline, subline, fadeMs, overlayId: OVERLAY_ID },
+  );
 
-    // Custom budget entry: 250
-    const customInput = page
-      .getByPlaceholder(/Enter at least \$0\.01/i)
-      .or(page.getByLabel(/Enter at least \$0\.01/i))
-      .or(page.locator('input[type="number"], input[inputmode="decimal"]').first());
+  await page.waitForTimeout(holdMs);
 
-    await actor.click(customInput);
-    await customInput.fill('');
-    await actor.type('250');
-    await actor.settle();
+  await page.evaluate(
+    ({ fadeMs, overlayId }) => {
+      const overlay = document.getElementById(overlayId);
+      if (!overlay) return;
+      overlay.style.opacity = '0';
+      overlay.style.transform = 'translateY(-8px) scale(0.99)';
+      setTimeout(() => overlay.remove(), fadeMs);
+    },
+    { fadeMs, overlayId: OVERLAY_ID },
+  );
 
-    await actor.spotlight(
-      customInput,
-      'Typing a custom amount like two hundred fifty dollars updates every unit calculation right away.',
-      { scale: 1.85, stay: false }
-    );
-    await shot('custom-250');
+  await page.waitForTimeout(fadeMs + 40);
+}
 
-    // Scroll to show Gold, Silver, Apple Inc., and Alphabet Inc. issuer & unit differences
-    await actor.scroll(page.locator('body'), 520, 700);
-    await actor.settle();
-
-    const issuerSection = page
-      .getByText(/Gold/i)
-      .first()
-      .locator('xpath=ancestor::*[self::section or self::main or self::div][2]');
-
-    await actor.spotlight(
-      issuerSection,
-      'When multiple tokenized versions exist for the same asset, TruePrice highlights the lowest unit price and flags where issuer unit representations differ.',
-      { scale: 1.35, stay: true }
-    );
-    await shot('issuers-and-units');
-
-    await actor.unfocus();
-    await actor.scroll(page.locator('body'), -520, 600);
-    await actor.settle();
-
-    // Category filters: Gold & Metals -> Company Stocks -> All Live Assets
-    const goldMetalsBtn = page.getByRole('button', { name: /Gold & Metals/i }).first();
-    await actor.click(goldMetalsBtn);
-    await actor.settle();
-    await actor.spotlight(
-      goldMetalsBtn,
-      'Filter between Gold and Metals and Company Stocks in one click.',
-      { scale: 1.8, stay: true }
-    );
-
-    const stocksBtn = page.getByRole('button', { name: /Company Stocks/i }).first();
-    await actor.click(stocksBtn);
-    await actor.settle();
-    await actor.spotlight(
-      stocksBtn,
-      'Switch over to tokenized company stocks to inspect fractional share buying power.',
-      { scale: 1.8, stay: true }
-    );
-    await shot('company-stocks');
-
-    const allAssetsBtn = page.getByRole('button', { name: /All Live Assets/i }).first();
-    await actor.click(allAssetsBtn);
-    await actor.settle();
-
-    // Refresh live quotes on demand
-    const refreshBtn = page.getByRole('button', { name: /Refresh prices/i }).first();
-    await actor.click(refreshBtn);
-    await actor.beat(600);
-    await actor.settle();
-
-    await actor.spotlight(
-      refreshBtn,
-      'Return to All Live Assets and refresh live quotes on demand.',
-      { scale: 1.9, stay: false }
-    );
-    await actor.unfocus();
-    await shot('refreshed');
+async function playBeatSequence(
+  page: Page,
+  beats: TextBeatOptions[],
+  gapMs = 120,
+): Promise<void> {
+  for (const beat of beats) {
+    await showTextBeat(page, beat);
+    if (gapMs > 0) {
+      await page.waitForTimeout(gapMs);
+    }
   }
-);
+}
+
+async function showActionTag(
+  page: Page,
+  { label, detail, durationMs = 2200 }: CalloutBadgeOptions,
+): Promise<void> {
+  await page.evaluate(
+    ({ label, detail, calloutId }) => {
+      document.getElementById(calloutId)?.remove();
+
+      const tag = document.createElement('div');
+      tag.id = calloutId;
+      Object.assign(tag.style, {
+        position: 'fixed',
+        left: '24px',
+        bottom: '24px',
+        zIndex: '999998',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '3px',
+        padding: '12px 16px',
+        borderRadius: '12px',
+        background: 'rgba(10, 18, 34, 0.92)',
+        border: '1px solid rgba(245, 158, 11, 0.45)',
+        boxShadow: '0 14px 34px rgba(0, 0, 0, 0.35)',
+        backdropFilter: 'blur(10px)',
+        color: '#F8FAFC',
+        fontFamily: 'Inter, system-ui, -apple-system, sans-serif',
+        opacity: '0',
+        transform: 'translateY(8px)',
+        transition: 'opacity 180ms ease-out, transform 180ms ease-out',
+        pointerEvents: 'none',
+      });
+
+      const title = document.createElement('div');
+      title.textContent = label;
+      Object.assign(title.style, {
+        fontSize: '13px',
+        fontWeight: '700',
+        color: '#FBBF24',
+        letterSpacing: '0.02em',
+      });
+      tag.appendChild(title);
+
+      if (detail) {
+        const sub = document.createElement('div');
+        sub.textContent = detail;
+        Object.assign(sub.style, {
+          fontSize: '13px',
+          fontWeight: '500',
+          color: '#E2E8F0',
+        });
+        tag.appendChild(sub);
+      }
+
+      document.body.appendChild(tag);
+      requestAnimationFrame(() => {
+        tag.style.opacity = '1';
+        tag.style.transform = 'translateY(0)';
+      });
+    },
+    { label, detail, calloutId: CALLOUT_ID },
+  );
+
+  await page.waitForTimeout(durationMs);
+
+  await page.evaluate(
+    ({ calloutId }) => {
+      const tag = document.getElementById(calloutId);
+      if (!tag) return;
+      tag.style.opacity = '0';
+      tag.style.transform = 'translateY(6px)';
+      setTimeout(() => tag.remove(), 180);
+    },
+    { calloutId: CALLOUT_ID },
+  );
+}
+
+scene('walkthrough', async ({ page, cursor }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  await page.goto('https://trueprice-rwa.vercel.app', {
+    waitUntil: 'networkidle',
+  });
+  await page.waitForTimeout(600);
+
+  // 1. Intro & Problem (0:00 – 0:15)
+  await playBeatSequence(page, [
+    {
+      kicker: 'TRUEPRICE RWA · COINMARKETCAP API',
+      headline: 'Tokenized RWAs split prices across issuers & wrappers.',
+      subline: 'Raw tables never tell you what your budget actually buys.',
+      holdMs: 2800,
+    },
+    {
+      kicker: 'LIVE BUYING POWER',
+      headline: 'Turn live CoinMarketCap quotes into clear unit math.',
+      holdMs: 2200,
+    },
+  ]);
+
+  await showActionTag(page, {
+    label: 'LIVE RWA DASHBOARD',
+    detail: 'Header, budget calculator & live asset comparison cards',
+    durationMs: 2500,
+  });
+
+  // 2. Budget Calculator & Multi-Issuer Breakdowns (0:15 – 0:42)
+  await showTextBeat(page, {
+    kicker: 'BUDGET CALCULATOR',
+    headline: 'Tap a preset or type any amount.',
+    subline: 'See exact unit counts across live tokenized assets.',
+    holdMs: 2500,
+  });
+
+  const btn50 = page.getByRole('button', { name: '$50', exact: true });
+  await cursor.click(btn50);
+  await page.waitForTimeout(1000);
+
+  const btn500 = page.getByRole('button', { name: '$500', exact: true });
+  await cursor.click(btn500);
+  await page.waitForTimeout(1000);
+
+  const btn1000 = page.getByRole('button', { name: '$1,000', exact: true });
+  await cursor.click(btn1000);
+  await page.waitForTimeout(1100);
+
+  const spendInput = page.locator('input[type="number"], input[inputmode="numeric"]').first();
+  if (await spendInput.isVisible()) {
+    await cursor.click(spendInput);
+    await spendInput.fill('2500');
+    await page.waitForTimeout(1200);
+  }
+
+  await showTextBeat(page, {
+    kicker: 'ISSUER & TOKEN COMPARISON',
+    headline: 'Compare token wrappers & issuers side by side.',
+    subline: 'Lowest unit price is highlighted automatically.',
+    holdMs: 2500,
+  });
+
+  await page.evaluate(() => window.scrollBy({ top: 260, behavior: 'smooth' }));
+  await page.waitForTimeout(1000);
+
+  const goldCard = page.locator('text=Gold').first();
+  await cursor.moveTo(goldCard);
+  await showActionTag(page, {
+    label: 'GOLD & METALS',
+    detail: 'Compare wrappers, issuers & lowest unit price',
+    durationMs: 1800,
+  });
+
+  const appleCard = page.locator('text=Apple Inc.').first();
+  await cursor.moveTo(appleCard);
+  await showActionTag(page, {
+    label: 'COMPANY STOCKS',
+    detail: 'Different wrappers can represent different underlying amounts',
+    durationMs: 2000,
+  });
+
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'smooth' }));
+  await page.waitForTimeout(800);
+
+  // 3. Live Filters & Resilient Data Handling (0:42 – 0:58)
+  await showTextBeat(page, {
+    kicker: 'LIVE CATEGORY FILTERS',
+    headline: 'Filter between live categories.',
+    subline: 'Only categories with usable quotes are shown.',
+    holdMs: 2400,
+  });
+
+  const goldFilter = page.getByRole('button', { name: /Gold & Metals/i });
+  await cursor.click(goldFilter);
+  await page.waitForTimeout(1800);
+
+  const stocksFilter = page.getByRole('button', { name: /Company Stocks/i });
+  await cursor.click(stocksFilter);
+  await page.waitForTimeout(1800);
+
+  const allFilter = page.getByRole('button', { name: /All Live Assets/i });
+  await cursor.click(allFilter);
+  await page.waitForTimeout(1400);
+
+  // 4. Judge's Proof Drawer — Live CMC API Verification (0:58 – 1:18)
+  await showTextBeat(page, {
+    kicker: "JUDGE'S PROOF DRAWER",
+    headline: 'Inspect live CoinMarketCap RWA API calls.',
+    subline: 'UTC fetch time, counts, URLs & sanitized JSON—API key stays on server.',
+    holdMs: 2800,
+  });
+
+  await page.evaluate(() =>
+    window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }),
+  );
+  await page.waitForTimeout(1000);
+
+  const judgesProofToggle = page.getByRole('button', { name: /Judge's Proof/i }).first();
+  await cursor.click(judgesProofToggle);
+  await page.waitForTimeout(800);
+
+  await page.evaluate(() =>
+    window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }),
+  );
+  await showActionTag(page, {
+    label: 'VERIFIED CMC ENDPOINTS',
+    detail: 'Server-side API key stays protected',
+    durationMs: 3600,
+  });
+
+  await showTextBeat(page, {
+    kicker: 'TRUEPRICE RWA',
+    headline: 'Clear RWA buying power. Verified live data.',
+    subline: 'Powered by CoinMarketCap RWA API',
+    holdMs: 2500,
+  });
+});
