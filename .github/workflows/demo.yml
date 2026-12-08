@@ -32,7 +32,8 @@ jobs:
 
       - name: Link workspace into skill cache path
         run: |
-          mkdir -p "$HOME/.video-demo"
+          mkdir -p "$HOME/.video-demo" "$PWD/workspace/trueprice-rwa.vercel.app/node_modules"
+          ln -sfn "$PWD/video-demo" "$PWD/workspace/trueprice-rwa.vercel.app/node_modules/video-demo"
           ln -sfn "$PWD/workspace/trueprice-rwa.vercel.app" "$HOME/.video-demo/trueprice-rwa.vercel.app"
 
       - name: Run video-demo scene
