@@ -32,8 +32,11 @@ jobs:
 
       - name: Link workspace into skill cache path
         run: |
+          find "$PWD/workspace/trueprice-rwa.vercel.app" -maxdepth 2 -type f \( -name "*.json" -o -name "*.ts" \) \
+            -exec sed -i "s|/root/.agents/skills/video-demo|$PWD/video-demo|g" {} +
           mkdir -p "$HOME/.video-demo" "$PWD/workspace/trueprice-rwa.vercel.app/node_modules"
           ln -sfn "$PWD/video-demo" "$PWD/workspace/trueprice-rwa.vercel.app/node_modules/video-demo"
+          ln -sfn "$PWD/video-demo/node_modules/@playwright" "$PWD/workspace/trueprice-rwa.vercel.app/node_modules/@playwright"
           ln -sfn "$PWD/workspace/trueprice-rwa.vercel.app" "$HOME/.video-demo/trueprice-rwa.vercel.app"
 
       - name: Run video-demo scene
