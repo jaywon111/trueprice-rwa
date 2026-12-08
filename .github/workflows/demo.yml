@@ -1,0 +1,52 @@
+name: Record TruePrice Demo
+
+on:
+  workflow_dispatch:
+    inputs:
+      voice:
+        description: 'Enable local voice narration (1 = on, 0 = silent)'
+        required: false
+        default: '0'
+      grep:
+        description: 'Scene filter (e.g. walkthrough or smoke)'
+        required: false
+        default: 'walkthrough'
+
+jobs:
+  record-demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install video-demo engine, Chromium, and ffmpeg
+        run: |
+          chmod +x ./video-demo/scripts/install.sh ./video-demo/scripts/demo
+          ./video-demo/scripts/install.sh
+
+      - name: Link workspace into skill cache path
+        run: |
+          mkdir -p /root/.video-demo
+          ln -sfn "$PWD/workspace/trueprice-rwa.vercel.app" /root/.video-demo/trueprice-rwa.vercel.app
+
+      - name: Run video-demo scene
+        env:
+          DEMO_VOICE: ${{ inputs.voice }}
+        run: |
+          ./video-demo/scripts/demo \
+            --project /root/.video-demo/trueprice-rwa.vercel.app \
+            --grep "${{ inputs.grep }}"
+
+      - name: Upload rendered demo video and stills
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trueprice-demo-output
+          path: workspace/trueprice-rwa.vercel.app/demo-out/**
+          if-no-files-found: warn
