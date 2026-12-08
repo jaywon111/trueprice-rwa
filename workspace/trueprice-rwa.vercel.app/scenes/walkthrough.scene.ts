@@ -1,4 +1,4 @@
-import { scene } from 'video-demo';
+import { scene } from 'video-demo/scene';
 import type { Page } from '@playwright/test';
 
 interface TextBeatOptions {
