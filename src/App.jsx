@@ -1,16 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 const CATEGORY_FILTERS = [
   { type: 'all', label: 'All Live Assets', icon: 'grid' },
   { type: 'commodity', label: 'Gold & Metals', short: 'Commodities', icon: 'metal' },
   { type: 'stock', label: 'Company Stocks', short: 'Stocks', icon: 'stock' },
+  { type: 'currency', label: 'Currencies', short: 'Currencies', icon: 'currency' },
+  { type: 'real_estate', label: 'Real Estate', short: 'Real estate', icon: 'property' },
 ];
-// Keep live quotes from other supported types in All Live Assets without adding dedicated tabs.
-const CATEGORY_BY_TYPE = new Map([
-  ...CATEGORY_FILTERS.map((category) => [category.type, category]),
-  ['government_security', { short: 'Government securities', icon: 'bank' }],
-  ['etf', { short: 'Funds', icon: 'fund' }],
-]);
+const CATEGORY_BY_TYPE = new Map(CATEGORY_FILTERS.map((category) => [category.type, category]));
 const PRESETS = [50, 100, 500, 1000];
 
 const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
@@ -25,10 +22,10 @@ const ICONS = {
   grid: <path d="M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm10 0h6v6h-6z" />,
   metal: <path d="M6 8h12l3 8H3l3-8Zm2 4h8m-3-7h3" />,
   stock: <path d="M3 4v16h17M6 14l5-5 4 3 5-6m-4 0h4v4" />,
-  bank: <path d="M3 9h18L12 4 3 9Zm3 3v5m6-5v5m6-5v5M3 20h18" />,
-  fund: <path d="m12 4 8 4-8 4-8-4 8-4Zm-8 8 8 4 8-4M4 16l8 4 8-4" />,
+  currency: <path d="M4 7h15m-4-4 4 4-4 4m5 6H5m4-4-4 4 4 4" />,
+  property: <path d="m3 11 9-7 9 7M6 10v10h12V10m-8 10v-5h4v5" />,
   refresh: <path d="M20 6v5h-5M4 18v-5h5m10.3-2.4A7.5 7.5 0 0 0 6 7.3m-1.3 6.1A7.5 7.5 0 0 0 18 16.7" />,
-  arrow: <path d="M4 12h15m-6-6 6 6-6 6" />,
+  external: <path d="M13 5h6v6m0-6-9 9m-1-9H5v14h14v-4" />,
   check: <path d="m5 12 4 4L19 6" />,
   up: <path d="m5 16 6-6 4 4 5-7m-5 0h5v5" />,
   down: <path d="m5 8 6 6 4-4 5 7m-5 0h5v-5" />,
@@ -66,8 +63,19 @@ function parseSpend(value) {
   return isPositivePrice(amount) && Number.isSafeInteger(Math.round(amount * 100)) ? amount : null;
 }
 
-function tokenLabel(token) {
-  return token.symbol || token.name || token.issuerName;
+function formatUnits(value) {
+  if (!isPositivePrice(value)) return null;
+  return value < 0.000001 ? '<0.000001' : unitsFormat.format(value);
+}
+
+function getPricedItems(items) {
+  return items.flatMap((item) => {
+    if (!item?.rwaId || !item.name || !CATEGORY_BY_TYPE.get(item.assetType)?.short) return [];
+    const tokens = (Array.isArray(item.tokens) ? item.tokens : [])
+      .filter((token) => isPositivePrice(token?.price))
+      .sort((a, b) => a.price - b.price);
+    return isPositivePrice(item.tokenizedPrice) || tokens.length ? [{ ...item, tokens }] : [];
+  });
 }
 
 function DealNote({ tone, icon, title, children }) {
@@ -82,73 +90,139 @@ function DealNote({ tone, icon, title, children }) {
   );
 }
 
-function PriceComparison({ item, amount }) {
-  const { tokenizedPrice, tradfiPrice, cheapestToken, mostExpensiveToken } = item;
-  if (isPositivePrice(tradfiPrice)) {
-    const spread = (tokenizedPrice - tradfiPrice) / tradfiPrice;
-    const higher = spread > 0.01;
-    const lower = spread < -0.01;
-    const difference = amount === null ? null : Math.abs(amount * (1 - tradfiPrice / tokenizedPrice));
-    return (
-      <DealNote tone={higher ? 'caution' : lower ? 'discount' : 'good'}
-        icon={higher ? 'up' : lower ? 'down' : 'check'}
-        title={higher ? 'Above market' : lower ? 'Below market' : 'Fair price'}>
-        <p>{higher || lower
-          ? `${percent.format(Math.abs(spread))} ${higher ? 'higher' : 'lower'} than market.`
-          : 'Within 1% of the market price.'}</p>
-        {(higher || lower) && isPositivePrice(difference) && (
-          <p>{formatPrice(difference)} {higher ? 'more' : 'less'} for the same number of units.</p>
-        )}
-      </DealNote>
-    );
-  }
+function PriceComparison({ tokenizedPrice, tradfiPrice, amount }) {
+  const spread = (tokenizedPrice - tradfiPrice) / tradfiPrice;
+  const higher = spread > 0.01;
+  const lower = spread < -0.01;
+  const difference = amount === null ? null : Math.abs(amount * (1 - tradfiPrice / tokenizedPrice));
+  return (
+    <DealNote tone={higher ? 'caution' : lower ? 'discount' : 'good'}
+      icon={higher ? 'up' : lower ? 'down' : 'check'}
+      title={higher ? 'Above market' : lower ? 'Below market' : 'Fair price'}>
+      <p>{higher || lower
+        ? `${percent.format(Math.abs(spread))} ${higher ? 'higher' : 'lower'} than market.`
+        : 'Within 1% of the market price.'}</p>
+      {(higher || lower) && isPositivePrice(difference) && (
+        <p>{formatPrice(difference)} {higher ? 'more' : 'less'} for the same number of units.</p>
+      )}
+    </DealNote>
+  );
+}
 
-  if (isPositivePrice(cheapestToken?.price) && isPositivePrice(mostExpensiveToken?.price)) {
-    const tied = cheapestToken.price === mostExpensiveToken.price;
-    const low = tokenLabel(cheapestToken);
-    const high = tokenLabel(mostExpensiveToken);
-    return (
-      <DealNote tone="best" icon="check" title={tied ? 'Listed prices match' : 'Lowest unit price'}>
-        <p>
-          {low && <><strong>{low}</strong>{' '}</>}{formatPrice(cheapestToken.price)}
-          {' vs. '}{high && <>{high}{' '}</>}{formatPrice(mostExpensiveToken.price)}
+function AssetLogo({ logo, assetType, icon }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <span className="asset-icon" data-category={assetType} aria-hidden="true">
+      {logo && !failed ? (
+        <img src={logo} alt="" width="32" height="32" loading="lazy" decoding="async"
+          referrerPolicy="no-referrer" className="size-8 object-contain" onError={() => setFailed(true)} />
+      ) : <Icon name={icon} />}
+    </span>
+  );
+}
+
+function IssuerComparison({ rwaId, tokens, amount }) {
+  const showUnits = amount !== null;
+  const lowest = tokens[0].price;
+  const hasSpread = tokens.at(-1).price > lowest;
+  const headingId = `tokens-${rwaId}`;
+  return (
+    <div className="border-t border-rule pt-3.5">
+      <h4 id={headingId} className="mb-2 text-[0.9375rem] font-bold leading-snug">Issuer &amp; Token Comparison</h4>
+      <table aria-labelledby={headingId} className="w-full table-fixed border-collapse text-left text-[0.8125rem] leading-snug tabular-nums">
+        <colgroup>
+          <col className={showUnits ? 'w-[43%]' : 'w-[65%]'} />
+          <col className={showUnits ? 'w-[29%]' : undefined} />
+          {showUnits && <col />}
+        </colgroup>
+        <thead className="text-muted">
+          <tr>
+            <th scope="col" className="px-2 pb-2 align-bottom font-medium">Token / issuer</th>
+            <th scope="col" className="px-1 pb-2 text-right align-bottom font-medium">Unit price</th>
+            {showUnits && <th scope="col" className="px-2 pb-2 text-right align-bottom font-medium">Units you get</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {tokens.map((token, index) => {
+            const isLowest = hasSpread && token.price === lowest;
+            const label = token.symbol || token.name || (token.cryptoId ? `Token #${token.cryptoId}` : 'Token');
+            const units = showUnits ? formatUnits(amount / token.price) : null;
+            return (
+              <tr key={token.cryptoId ?? `${token.issuerId ?? ''}:${label}:${index}`}
+                className={isLowest ? 'border-t border-rule bg-amber-wash' : 'border-t border-rule'}>
+                <th scope="row" className="px-2 py-2.5 align-top font-normal">
+                  <span className="block text-sm font-bold">{label}</span>
+                  {token.issuerName && <span className="mt-0.5 block text-muted">{token.issuerName}</span>}
+                  {isLowest && <span className="mt-1 block text-xs font-bold text-amber-ink">Lowest unit price</span>}
+                </th>
+                <td className="px-1 py-2.5 text-right align-top font-semibold">{formatPrice(token.price)}</td>
+                {showUnits && <td className="px-2 py-2.5 text-right align-top font-semibold">
+                  {units ?? <><span aria-hidden="true">—</span><span className="sr-only">Estimate unavailable</span></>}
+                </td>}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {tokens.length > 1 && (
+        <p className="border-t border-rule pt-2 text-[0.8125rem] leading-snug text-muted">
+          Tokens can represent different amounts of the asset.
         </p>
-        <p>Units may represent different amounts of the asset.</p>
-      </DealNote>
-    );
-  }
-
-  return <DealNote tone="neutral" icon="dot" title="Latest quoted price" />;
+      )}
+    </div>
+  );
 }
 
 function AssetCard({ item, amount }) {
-  const { name, symbol, assetType, tokenizedPrice, tradfiPrice } = item;
+  const { rwaId, name, symbol, assetType, tokenizedPrice, tradfiPrice, about, nominal, tokens } = item;
   const category = CATEGORY_BY_TYPE.get(assetType);
-  const units = amount === null ? null : amount / tokenizedPrice;
+  const hasAverage = isPositivePrice(tokenizedPrice);
   const hasMarket = isPositivePrice(tradfiPrice);
+  const units = hasAverage && amount !== null ? amount / tokenizedPrice : null;
+  const buyingPower = formatUnits(units);
 
   return (
-    <article className="asset-card" aria-labelledby={`asset-${item.rwaId}`}>
-      <div className="asset-identity">
-        <span className="asset-icon" data-category={assetType}><Icon name={category.icon} /></span>
-        <div className="min-w-0">
-          <h3 id={`asset-${item.rwaId}`}>{name}</h3>
-          <p className="asset-meta">{symbol && symbol !== name && <><strong>{symbol}</strong> <span aria-hidden="true">·</span> </>}{category.short}</p>
+    <article className="asset-card" aria-labelledby={`asset-${rwaId}`}>
+      <div className="space-y-2">
+        <div className="asset-identity">
+          <AssetLogo key={about?.logo} logo={about?.logo} assetType={assetType} icon={category.icon} />
+          <div className="min-w-0">
+            <h3 id={`asset-${rwaId}`}>{name}</h3>
+            <p className="asset-meta">{symbol && symbol !== name && <><strong>{symbol}</strong> <span aria-hidden="true">·</span> </>}{category.short}</p>
+          </div>
         </div>
-      </div>
-      <div className="asset-values">
-        <dl className="unit-quotes" data-market={hasMarket}>
-          <div><dt>{hasMarket ? 'Digital unit price' : 'Average unit price'}</dt><dd>{formatPrice(tokenizedPrice)}</dd></div>
-          {hasMarket && <div><dt>Market unit price</dt><dd>{formatPrice(tradfiPrice)}</dd></div>}
-        </dl>
-        {isPositivePrice(units) && (
-          <p className="buying-power">
-            <span>Your {formatSpend(amount)} buys</span>
-            <span><strong>{units < 0.000001 ? '<0.000001' : unitsFormat.format(units)}</strong> {units === 1 ? 'unit' : 'units'}</span>
-          </p>
+        {about?.description && <p className="line-clamp-2 text-sm leading-snug text-muted">{about.description}</p>}
+        {(nominal?.primaryExchange || (!about?.description && nominal?.industry) || about?.website) && (
+          <div className="flex flex-wrap items-center gap-x-3 text-[0.8125rem] text-muted">
+            {nominal?.primaryExchange && <span>Listed on {nominal.primaryExchange}</span>}
+            {!about?.description && nominal?.industry && <span>{nominal.industry}</span>}
+            {about?.website && (
+              <a href={about.website} target="_blank" rel="noopener noreferrer"
+                aria-label={`Official site for ${name} (opens in a new tab)`}
+                className="inline-flex min-h-11 items-center gap-1 rounded font-semibold text-navy-light underline decoration-rule underline-offset-4 hover:decoration-current [&>svg]:size-3.5">
+                Official site <Icon name="external" />
+              </a>
+            )}
+          </div>
         )}
       </div>
-      <PriceComparison item={item} amount={amount} />
+      {(hasAverage || hasMarket) && (
+        <div className="asset-values">
+          <dl className="unit-quotes" data-market={hasAverage && hasMarket}>
+            {hasAverage && <div><dt>Average token price</dt><dd>{formatPrice(tokenizedPrice)}</dd></div>}
+            {hasMarket && <div><dt>Market unit price</dt><dd>{formatPrice(tradfiPrice)}</dd></div>}
+          </dl>
+          {buyingPower && (
+            <p className="buying-power">
+              <span>Your {formatSpend(amount)} buys</span>
+              <span><strong>{buyingPower}</strong> {units === 1 ? 'unit' : 'units'}</span>
+            </p>
+          )}
+        </div>
+      )}
+      {tokens.length > 0 && <IssuerComparison rwaId={rwaId} tokens={tokens} amount={amount} />}
+      {hasMarket && hasAverage ? <PriceComparison tokenizedPrice={tokenizedPrice} tradfiPrice={tradfiPrice} amount={amount} />
+        : tokens.length === 0 && <DealNote tone="neutral" icon="dot" title="Latest quoted price" />}
     </article>
   );
 }
@@ -182,10 +256,20 @@ function SpendCalculator({ value, amount, onChange }) {
   );
 }
 
+const PROOF_COUNTS = [
+  ['requested', 'IDs requested'], ['quoted', 'Quotes received'], ['priced', 'Priced assets'],
+  ['tokens', 'Priced tokens'], ['metadata', 'Assets with metadata'], ['issuers', 'Issuer records'],
+];
+
+function ProofTime({ value }) {
+  const time = Date.parse(value);
+  return Number.isFinite(time) ? <time dateTime={value}>{utcDate.format(time)}</time> : null;
+}
+
 function JudgeProof({ snapshot }) {
   const [open, setOpen] = useState(false);
-  const fetchedTime = Date.parse(snapshot?.fetchedAt);
-  const hasProof = Number.isFinite(fetchedTime) && Array.isArray(snapshot?.rawSampleRequest);
+  const requests = snapshot?.requests ?? snapshot?.rawSampleRequest?.map((url) => ({ url })) ?? [];
+  const hasProof = Number.isFinite(Date.parse(snapshot?.fetchedAt)) && requests.length > 0;
   const counts = snapshot?.counts;
 
   return (
@@ -200,17 +284,26 @@ function JudgeProof({ snapshot }) {
           {hasProof ? (
             <>
               <dl className="proof-counts">
-                <div><dt>Last fetched (UTC)</dt><dd><time dateTime={snapshot.fetchedAt}>{utcDate.format(fetchedTime)}</time></dd></div>
-                {counts && <>
-                  <div><dt>IDs requested</dt><dd>{counts.requested}</dd></div>
-                  <div><dt>Quotes received</dt><dd>{counts.quoted}</dd></div>
-                  <div><dt>Priced assets</dt><dd>{counts.priced}</dd></div>
-                </>}
+                <div><dt>Snapshot fetched (UTC)</dt><dd><ProofTime value={snapshot.fetchedAt} /></dd></div>
+                {PROOF_COUNTS.map(([key, label]) => Number.isInteger(counts?.[key]) && (
+                  <div key={key}><dt>{label}</dt><dd>{counts[key]}</dd></div>
+                ))}
               </dl>
               <h2>CoinMarketCap requests</h2>
               <ul className="proof-urls">
-                {snapshot.rawSampleRequest.map((url) => (
-                  <li key={url}><span>GET</span><code>{url}</code></li>
+                {requests.map(({ url, ok, fetchedAt, itemCount }) => (
+                  <li key={url}>
+                    <span>GET</span>
+                    <div className="min-w-0">
+                      <code>{url}</code>
+                      {fetchedAt && (
+                        <p className="mt-1 flex flex-wrap gap-x-3 text-xs tabular-nums">
+                          <span><ProofTime value={fetchedAt} /> UTC</span>
+                          <span>{ok ? `${itemCount} ${itemCount === 1 ? 'record' : 'records'}` : 'Request unavailable'}</span>
+                        </p>
+                      )}
+                    </div>
+                  </li>
                 ))}
               </ul>
               <h2>Sanitized response excerpt</h2>
@@ -244,7 +337,6 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [requestId, setRequestId] = useState(0);
-  const allFilter = useRef(null);
   const amount = parseSpend(spendInput);
 
   useEffect(() => {
@@ -255,11 +347,9 @@ export default function App() {
         const payload = await response.json();
         if (!response.ok || !Array.isArray(payload?.items)) throw new Error('Prices unavailable');
         if (controller.signal.aborted) return;
-        setSnapshot({
-          ...payload,
-          items: payload.items.filter((item) => item?.rwaId && item.name && item.assetType !== 'all'
-            && CATEGORY_BY_TYPE.has(item.assetType) && isPositivePrice(item.tokenizedPrice)),
-        });
+        const items = getPricedItems(payload.items);
+        setSnapshot({ ...payload, items });
+        setSelectedType((type) => items.some((item) => item.assetType === type) ? type : 'all');
       } catch {
         if (!controller.signal.aborted) setFailed(true);
       } finally {
@@ -276,18 +366,13 @@ export default function App() {
     setRequestId((id) => id + 1);
   }
 
-  function showAll() {
-    setSelectedType('all');
-    allFilter.current?.focus();
-  }
-
   const isAll = selectedType === 'all';
-  const category = CATEGORY_BY_TYPE.get(selectedType);
   const items = snapshot?.items ?? [];
+  const populatedTypes = new Set(items.map(({ assetType }) => assetType));
+  const availableCategories = CATEGORY_FILTERS.filter(({ type }) => type === 'all' || populatedTypes.has(type));
   const visibleItems = isAll ? items : items.filter((item) => item.assetType === selectedType);
   const unavailable = snapshot?.unavailableTypes ?? [];
   const unavailableLabels = CATEGORY_FILTERS.filter(({ type }) => unavailable.includes(type)).map(({ label }) => label);
-  const categoryUnavailable = !isAll && unavailable.includes(selectedType);
   const initialLoad = loading && !snapshot;
   const initialError = failed && !snapshot;
   const count = visibleItems.length;
@@ -329,14 +414,17 @@ export default function App() {
               <Icon name="refresh" /> {loading && snapshot ? 'Refreshing…' : 'Refresh prices'}
             </button>
           </div>
-          <div className="category-grid md:grid-cols-3!" role="group" aria-label="Asset categories">
-            {CATEGORY_FILTERS.map(({ type, label, icon }) => (
-              <button key={type} type="button" className="category-button" aria-pressed={selectedType === type}
-                ref={type === 'all' ? allFilter : undefined} onClick={() => setSelectedType(type)}>
-                <Icon name={icon} /><span>{label}</span>
-              </button>
-            ))}
-          </div>
+          {items.length > 0 && (
+            <div className="category-grid max-md:[&>button:last-child:nth-child(even)]:col-span-full md:grid-cols-[repeat(var(--category-count),minmax(0,1fr))]!"
+              style={{ '--category-count': availableCategories.length }} role="group" aria-label="Asset categories">
+              {availableCategories.map(({ type, label, icon }) => (
+                <button key={type} type="button" className="category-button" aria-pressed={selectedType === type}
+                  onClick={() => setSelectedType(type)}>
+                  <Icon name={icon} /><span>{label}</span>
+                </button>
+              ))}
+            </div>
+          )}
 
           {failed && snapshot && <p className="market-notice" role="status">Couldn’t refresh prices. Showing the last successful update.</p>}
           {isAll && unavailableLabels.length > 0 && (
@@ -351,19 +439,11 @@ export default function App() {
               </div>
             ) : count === 0 ? (
               <div className="empty-state">
-                <Icon name={category.icon} />
+                <Icon name="grid" />
                 <div>
-                  <h3>{isAll ? 'No live prices available' : categoryUnavailable
-                    ? `Couldn’t load ${category.label}` : `No live prices for ${category.label}`}</h3>
-                  <p>{isAll ? 'Try refreshing in a moment.' : categoryUnavailable
-                    ? 'You can still compare prices from the other categories.'
-                    : 'CoinMarketCap did not return a usable quote for this category in the latest update.'}</p>
+                  <h3>No live prices available</h3>
+                  <p>CoinMarketCap didn’t return a usable price in this update. Try refreshing in a moment.</p>
                 </div>
-                {!isAll && (
-                  <button type="button" className="button button-primary" onClick={showAll}>
-                    View All Live Assets <Icon name="arrow" />
-                  </button>
-                )}
               </div>
             ) : (
               <div className="asset-grid">

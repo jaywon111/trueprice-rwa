@@ -12,10 +12,10 @@ Several issuers can offer tokens that track the same underlying asset, each with
 
 ## How TruePrice works
 
-1. **Set a budget.** Start with **$100**, tap **$50**, **$100**, **$500**, or **$1,000**, or enter a custom USD amount. Each card updates instantly using `budget ÷ reported aggregate USD price per unit`. Editing the budget does not make another API call.
-2. **Narrow the view.** Choose **All Live Assets**, **Gold & Metals**, or **Company Stocks**. The filters use the same snapshot, so switching is instant. **All Live Assets** also includes usable quotes from types without a dedicated filter. If a category is empty, TruePrice offers a shortcut back to **All Live Assets** instead of displaying blank cards.
-3. **Read the price comparison.** When CoinMarketCap supplies a usable underlying market price in USD, the card puts it beside the tokenized price and flags differences greater than 1% in either direction. Otherwise, when two or more issuer tokens have usable quotes, the card compares the lowest and highest reported token unit prices by ticker when available. If neither comparison is possible, the card simply shows the latest reported aggregate price.
-4. **Verify the source if you want.** Open **Judge's Proof** at the bottom of the page. It's collapsed by default and shows the CoinMarketCap request URLs, the UTC time the server fetched the snapshot, counts of requested IDs, returned quotes and priced assets, and sanitized excerpts of the upstream JSON. The drawer does not expose request headers or API keys.
+1. **Set a budget.** Start with **$100**, tap **$50**, **$100**, **$500**, or **$1,000**, or enter a custom USD amount. The four presets form a 2×2 grid on narrow screens. Buying power updates as you type: the card divides your budget by the reported aggregate USD price, and each token row uses that token's own USD price. Editing the budget does not make another API call.
+2. **Narrow the view.** **All Live Assets** covers the usable quotes in the current snapshot. TruePrice checks **Gold & Metals**, **Company Stocks**, **Currencies**, and **Real Estate**, and only shows a category filter when it has at least one usable price. Switching filters does not refetch. If a selected category loses its quotes on refresh, the app switches back to **All Live Assets**.
+3. **Compare issuers.** Cards show CoinMarketCap's asset logo, description, official site, and listing exchange when available. **Issuer & Token Comparison** lists every version in the quote with a positive USD price, ordered from lowest to highest. Each row shows the ticker, issuer when known, unit price, and the estimated units your budget buys. The lowest distinct unit price is highlighted. When CoinMarketCap also supplies a usable underlying market quote in USD, the card compares it with the reported average token price and flags differences greater than 1%.
+4. **Verify the source if you want.** Open **Judge's Proof** at the bottom of the page. It's collapsed by default. It shows the snapshot time in UTC, each GET URL with its completion time and record count or failure state, summary counts, and short, sanitized excerpts of the upstream JSON. Request headers and the API key never go to the browser.
 
 TruePrice fetches a snapshot on page load and when you select **Refresh prices**. A refresh can reuse a recently cached snapshot. If a refresh fails after a successful load, the app keeps that last successful snapshot and tells you it couldn't refresh.
 
@@ -23,7 +23,8 @@ TruePrice fetches a snapshot on page load and when you select **Refresh prices**
 
 - **A token unit isn't always the same amount of the underlying asset.** Two gold products, for example, can each quote a price for one token while each token represents a different weight of gold. Check the denomination before treating a lower sticker price as a better deal.
 - **Matching the same asset doesn't mean matching terms.** Issuers and wrappers can differ in backing, custody, redemption rights, minimums, and liquidity. A price comparison doesn't verify those terms or tell you whether a product is safe to buy.
-- **Buying power is a pre-fee estimate, not an executable order.** It uses CoinMarketCap's reported aggregate quote, not a guaranteed fill for any particular issuer token. Fees, bid–ask spreads, slippage, and minimum order sizes can change how many units you actually receive. The drawer's fetch time is for the snapshot, not necessarily the time each asset quote was last updated.
+- **Buying power is a pre-fee estimate, not an executable order.** The card's headline estimate uses CoinMarketCap's reported aggregate quote when present. Each issuer estimate uses its own token quote. Fees, bid–ask spreads, slippage, and minimum order sizes can change how many units you receive. A fetch time records when TruePrice retrieved the data, not when a price last traded.
+- **Directory matching identifies an issuer, not a guarantee.** A match means CoinMarketCap linked the quote to a tracked issuer ID. It does not certify the token's reserves, backing, or redemption terms.
 
 ## Tech stack and project structure
 
@@ -40,16 +41,26 @@ React renders the calculator and comparison cards, Vite runs the local dev serve
 
 ### Live data flow
 
-- The app requests `GET /api/rwa?type=all`. Direct API calls can also specify `commodity`, `stock`, `government_security`, or `etf`; omitting `type` defaults to `commodity`.
-- The handler calls CoinMarketCap's [RWA asset list](https://coinmarketcap.com/api/documentation/pro-api-reference/real-world-assets#rwa-list) at `/v5/real-world-assets/assets/list?asset_type=…&limit=12` for each requested type. It selects up to six eligible, distinct `rwa_id` values per type and batches the deduplicated IDs into [Latest RWA Quotes](https://coinmarketcap.com/api/documentation/pro-api-reference/real-world-assets#quotes-latest-5) at `/v5/real-world-assets/quotes/latest?rwa_id=…`. If no IDs qualify, it skips the quotes call.
-- The function returns only normalized assets with usable aggregate USD prices in `items`, alongside `fetchedAt`, `counts`, `unavailableTypes`, `rawSampleRequest` (URLs), and `rawSampleResponse` (sanitized excerpts). Market listings are not treated as underlying prices. If only some list requests fail, the function can return the available categories and report the failed types separately.
-- Complete successes send `Cache-Control: s-maxage=60, stale-while-revalidate=30`. Partial results and errors use `no-store`.
+The browser requests `GET /api/rwa?type=all`. This checks `commodity`, `stock`, `currency`, and `real_estate`. Direct API calls can request any of those types, `government_security`, or `etf` individually; omitting `type` defaults to `commodity`.
+
+All four upstream endpoints are under `https://pro-api.coinmarketcap.com/v5/real-world-assets`:
+
+| Endpoint | Role |
+| --- | --- |
+| [`GET /assets/list`](https://coinmarketcap.com/api/documentation/pro-api-reference/real-world-assets/rwa-list.md) | Fetches up to 12 ranked listings per requested `asset_type` in parallel. TruePrice selects up to six eligible `rwa_id` values per type and deduplicates them. |
+| [`GET /quotes/latest`](https://coinmarketcap.com/api/documentation/pro-api-reference/real-world-assets/quotes-latest-5.md) | Batches those IDs into one call for aggregate USD quotes and the individual USD prices in `tokens[]`. Exchange listings are not used as underlying market prices. |
+| [`GET /info`](https://coinmarketcap.com/api/documentation/pro-api-reference/real-world-assets/metadata-3.md) | Runs in parallel with the quotes request for the same IDs. Metadata joins by `rwa_id` and supplies `about.logo`, `about.description`, `about.website`, and nominal fields such as primary exchange, industry, founding date, employee count, and CIK when supplied. |
+| [`GET /issuers/list`](https://coinmarketcap.com/api/documentation/pro-api-reference/real-world-assets/issuers-list.md) | Looks up the known `issuer_id` values from priced tokens in one batched request. Each match attaches the issuer ID, directory name, and `num_tokens` count. An unmatched token keeps its quote's issuer name, if supplied; tokens without a known ID do not trigger an unfiltered call. |
+
+The server skips the quotes and info calls when no IDs qualify. It returns `items` only for assets with a usable aggregate or individual USD price. A token-only quote shows per-token buying power without substituting an aggregate price. Failed metadata or issuer lookups don't hide good quotes, and if some listing calls fail, the remaining categories can still load.
+
+The response also includes `fetchedAt`, `counts`, `unavailableTypes`, per-request `requests` records (URL, UTC completion time, record count, and success flag), `rawSampleRequest` (URLs), and `rawSampleResponse` (allowlisted excerpts from successful responses). External logo and site URLs must use HTTPS; credentials, query strings, and fragments aren't published. Complete successes send `Cache-Control: s-maxage=60, stale-while-revalidate=30`; partial results and errors use `no-store`.
 
 ## Setup and deployment
 
 ### Run locally
 
-Use **Node.js 22.x (22.12 or newer)**, npm, and a CoinMarketCap Pro API key with access to both RWA endpoints. From the project root:
+Use **Node.js 22.x (22.12 or newer)**, npm, and a CoinMarketCap Pro API key with access to the four RWA endpoints above. From the project root:
 
 1. Create `.env` and set `CMC_API_KEY` to your real CoinMarketCap key. `.env` is ignored by Git. Do not add a `VITE_` prefix: this credential must stay server-side. Restart the dev server after changing it.
 2. Install dependencies and start Vite:
@@ -65,7 +76,7 @@ Use **Node.js 22.x (22.12 or newer)**, npm, and a CoinMarketCap Pro API key with
    curl -i 'http://localhost:5173/api/rwa?type=all'
    ```
 
-   A successful response contains `items` and the proof fields. A missing key returns HTTP 500 with a `CMC_API_KEY` setup message. If CoinMarketCap rejects the request, check the returned status and message and confirm your key has access to both RWA endpoints.
+   A successful response contains `items` and the proof fields. A missing key returns HTTP 500 with a `CMC_API_KEY` setup message. If CoinMarketCap rejects a quote request, check the returned status and message. If quotes load but enrichment is missing, check the per-request status in **Judge's Proof** and confirm your API plan covers the metadata and issuer endpoints.
 
 To develop against the Vercel runtime instead, run `npx vercel dev` from the root and follow the CLI prompts to link the project.
 
