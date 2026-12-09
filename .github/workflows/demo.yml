@@ -49,6 +49,30 @@ jobs:
             --project "$HOME/.video-demo/trueprice-rwa.vercel.app" \
             --grep "${{ inputs.grep }}"
 
+      - name: Mix subtle background music into rendered MP4s
+        if: success()
+        run: |
+          BGM_PATH="$PWD/assets/bgm.mp3"
+          OUT_DIR="$PWD/workspace/trueprice-rwa.vercel.app/demo-out"
+
+          if [ ! -f "$BGM_PATH" ]; then
+            echo "No background music file found at $BGM_PATH; skipping audio mix."
+            exit 0
+          fi
+
+          find "$OUT_DIR" -type f -name "*.mp4" ! -name "*-music.mp4" | while read -r mp4; do
+            duration=$(ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 "$mp4" 2>/dev/null || echo "75")
+            fade_start=$(awk -v d="$duration" 'BEGIN { s = d - 3.5; if (s < 0) s = 0; printf "%.2f", s }')
+            out_mp4="${mp4%.mp4}-music.mp4"
+
+            echo "Mixing background audio into: $mp4 -> $out_mp4 (duration=${duration}s, fade_start=${fade_start}s)"
+            ffmpeg -y -i "$mp4" -stream_loop -1 -i "$BGM_PATH" \
+              -filter_complex "[1:a]volume=0.14,afade=t=in:st=0:d=1.5,afade=t=out:st=${fade_start}:d=3.5[bgm]" \
+              -map 0:v:0 -map "[bgm]" \
+              -c:v copy -c:a aac -b:a 192k -shortest \
+              "$out_mp4"
+          done
+
       - name: Upload rendered demo video and stills
         if: always()
         uses: actions/upload-artifact@v4
