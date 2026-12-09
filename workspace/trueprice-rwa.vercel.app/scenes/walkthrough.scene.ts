@@ -1,12 +1,12 @@
 import { scene } from 'video-demo/scene';
 import type { Locator, Page } from '@playwright/test';
 
-interface TextBeatOptions {
+interface BannerOptions {
   kicker: string;
   headline: string;
   subline?: string;
   holdMs?: number;
-  fadeMs?: number;
+  fullScreen?: boolean;
 }
 
 interface CalloutBadgeOptions {
@@ -15,130 +15,148 @@ interface CalloutBadgeOptions {
   durationMs?: number;
 }
 
-const OVERLAY_ID = 'tp-kinetic-overlay';
-const CALLOUT_ID = 'tp-kinetic-callout';
+interface ActorLike {
+  click: (target: Locator | string) => Promise<void>;
+  hover: (target: Locator | string, hold?: number) => Promise<void>;
+  type: (text: string, perChar?: number) => Promise<void>;
+  focus: (target: Locator | string, options?: Record<string, unknown>) => Promise<void>;
+  unfocus: (options?: { ms?: number }) => Promise<void>;
+  beat: (ms: number) => Promise<void>;
+}
 
-async function showTextBeat(
+const BANNER_ID = 'tp-scene-banner';
+const CALLOUT_ID = 'tp-scene-callout';
+
+async function showBanner(
   page: Page,
   {
     kicker,
     headline,
     subline,
-    holdMs = 2400,
-    fadeMs = 240,
-  }: TextBeatOptions,
+    holdMs = 2000,
+    fullScreen = false,
+  }: BannerOptions,
 ): Promise<void> {
   await page.evaluate(
-    ({ kicker, headline, subline, fadeMs, overlayId }) => {
-      document.getElementById(overlayId)?.remove();
+    ({ kicker, headline, subline, fullScreen, bannerId }) => {
+      document.getElementById(bannerId)?.remove();
 
-      const overlay = document.createElement('div');
-      overlay.id = overlayId;
-      Object.assign(overlay.style, {
-        position: 'fixed',
-        inset: '0',
-        zIndex: '999999',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '48px',
-        background: 'rgba(10, 18, 34, 0.92)',
-        backdropFilter: 'blur(12px)',
-        color: '#F8FAFC',
-        fontFamily: 'Inter, system-ui, -apple-system, sans-serif',
-        textAlign: 'center',
-        opacity: '0',
-        transform: 'translateY(10px) scale(0.985)',
-        transition: `opacity ${fadeMs}ms cubic-bezier(0.16, 1, 0.3, 1), transform ${fadeMs}ms cubic-bezier(0.16, 1, 0.3, 1)`,
-        pointerEvents: 'none',
-      });
+      const el = document.createElement('div');
+      el.id = bannerId;
+
+      if (fullScreen) {
+        Object.assign(el.style, {
+          position: 'fixed',
+          inset: '0',
+          zIndex: '999999',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: '48px',
+          background: 'rgba(10, 18, 34, 0.90)',
+          backdropFilter: 'blur(10px)',
+          color: '#F8FAFC',
+          fontFamily: 'Inter, system-ui, -apple-system, sans-serif',
+          textAlign: 'center',
+          opacity: '0',
+          transform: 'translateY(8px)',
+          transition: 'opacity 220ms ease-out, transform 220ms ease-out',
+          pointerEvents: 'none',
+        });
+      } else {
+        Object.assign(el.style, {
+          position: 'fixed',
+          top: '20px',
+          right: '24px',
+          zIndex: '999999',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'flex-start',
+          maxWidth: '430px',
+          padding: '14px 18px',
+          borderRadius: '14px',
+          background: 'rgba(10, 18, 34, 0.90)',
+          border: '1px solid rgba(251, 191, 36, 0.42)',
+          boxShadow: '0 16px 38px rgba(0, 0, 0, 0.36)',
+          backdropFilter: 'blur(10px)',
+          color: '#F8FAFC',
+          fontFamily: 'Inter, system-ui, -apple-system, sans-serif',
+          textAlign: 'left',
+          opacity: '0',
+          transform: 'translateY(-6px)',
+          transition: 'opacity 200ms ease-out, transform 200ms ease-out',
+          pointerEvents: 'none',
+        });
+      }
 
       const kickerEl = document.createElement('div');
       kickerEl.textContent = kicker;
       Object.assign(kickerEl.style, {
-        fontSize: '12px',
+        fontSize: '11px',
         fontWeight: '700',
-        letterSpacing: '0.14em',
+        letterSpacing: '0.13em',
         textTransform: 'uppercase',
         color: '#FBBF24',
-        background: 'rgba(245, 158, 11, 0.14)',
-        border: '1px solid rgba(245, 158, 11, 0.35)',
-        padding: '6px 14px',
-        borderRadius: '999px',
-        marginBottom: '20px',
+        marginBottom: '6px',
       });
 
-      const headlineEl = document.createElement('h1');
+      const headlineEl = document.createElement(fullScreen ? 'h1' : 'div');
       headlineEl.textContent = headline;
       Object.assign(headlineEl.style, {
-        fontSize: '42px',
+        fontSize: fullScreen ? '40px' : '18px',
         fontWeight: '800',
-        lineHeight: '1.15',
-        letterSpacing: '-0.025em',
-        maxWidth: '820px',
+        lineHeight: fullScreen ? '1.15' : '1.25',
+        letterSpacing: '-0.02em',
+        maxWidth: fullScreen ? '800px' : 'none',
         margin: '0',
         color: '#FFFFFF',
       });
 
-      overlay.appendChild(kickerEl);
-      overlay.appendChild(headlineEl);
+      el.appendChild(kickerEl);
+      el.appendChild(headlineEl);
 
       if (subline) {
         const sublineEl = document.createElement('p');
         sublineEl.textContent = subline;
         Object.assign(sublineEl.style, {
-          fontSize: '19px',
+          fontSize: fullScreen ? '18px' : '13px',
           fontWeight: '500',
-          lineHeight: '1.5',
-          maxWidth: '680px',
-          margin: '16px 0 0',
+          lineHeight: '1.45',
+          maxWidth: fullScreen ? '660px' : 'none',
+          margin: fullScreen ? '14px 0 0' : '6px 0 0',
           color: '#CBD5E1',
         });
-        overlay.appendChild(sublineEl);
+        el.appendChild(sublineEl);
       }
 
-      document.body.appendChild(overlay);
+      document.body.appendChild(el);
       requestAnimationFrame(() => {
-        overlay.style.opacity = '1';
-        overlay.style.transform = 'translateY(0) scale(1)';
+        el.style.opacity = '1';
+        el.style.transform = 'translateY(0)';
       });
     },
-    { kicker, headline, subline, fadeMs, overlayId: OVERLAY_ID },
+    { kicker, headline, subline, fullScreen, bannerId: BANNER_ID },
   );
 
   await page.waitForTimeout(holdMs);
 
   await page.evaluate(
-    ({ fadeMs, overlayId }) => {
-      const overlay = document.getElementById(overlayId);
-      if (!overlay) return;
-      overlay.style.opacity = '0';
-      overlay.style.transform = 'translateY(-8px) scale(0.99)';
-      setTimeout(() => overlay.remove(), fadeMs);
+    ({ bannerId }) => {
+      const el = document.getElementById(bannerId);
+      if (!el) return;
+      el.style.opacity = '0';
+      setTimeout(() => el.remove(), 220);
     },
-    { fadeMs, overlayId: OVERLAY_ID },
+    { bannerId: BANNER_ID },
   );
 
-  await page.waitForTimeout(fadeMs + 40);
-}
-
-async function playBeatSequence(
-  page: Page,
-  beats: TextBeatOptions[],
-  gapMs = 120,
-): Promise<void> {
-  for (const beat of beats) {
-    await showTextBeat(page, beat);
-    if (gapMs > 0) {
-      await page.waitForTimeout(gapMs);
-    }
-  }
+  await page.waitForTimeout(240);
 }
 
 async function showActionTag(
   page: Page,
-  { label, detail, durationMs = 2200 }: CalloutBadgeOptions,
+  { label, detail, durationMs = 2000 }: CalloutBadgeOptions,
 ): Promise<void> {
   await page.evaluate(
     ({ label, detail, calloutId }) => {
@@ -171,10 +189,10 @@ async function showActionTag(
       const title = document.createElement('div');
       title.textContent = label;
       Object.assign(title.style, {
-        fontSize: '13px',
+        fontSize: '12px',
         fontWeight: '700',
         color: '#FBBF24',
-        letterSpacing: '0.02em',
+        letterSpacing: '0.04em',
       });
       tag.appendChild(title);
 
@@ -205,30 +223,46 @@ async function showActionTag(
       const tag = document.getElementById(calloutId);
       if (!tag) return;
       tag.style.opacity = '0';
-      tag.style.transform = 'translateY(6px)';
       setTimeout(() => tag.remove(), 180);
     },
     { calloutId: CALLOUT_ID },
   );
 }
 
+async function focusSafe(actor: ActorLike, locator: Locator): Promise<boolean> {
+  if (!(await locator.isVisible().catch(() => false))) {
+    return false;
+  }
+  await locator.scrollIntoViewIfNeeded().catch(() => {});
+  await actor.focus(locator).catch(() => {});
+  return true;
+}
+
+async function unfocusSafe(actor: ActorLike): Promise<void> {
+  await actor.unfocus().catch(() => {});
+}
+
 async function hoverIfVisible(
-  actor: { hover: (target: Locator, hold?: number) => Promise<void> },
+  actor: ActorLike,
   locator: Locator,
-  hold = 400,
+  hold = 450,
 ): Promise<void> {
   if (await locator.isVisible().catch(() => false)) {
+    await locator.scrollIntoViewIfNeeded().catch(() => {});
     await actor.hover(locator, hold);
   }
 }
 
 async function clickIfVisible(
-  actor: { click: (target: Locator) => Promise<void> },
+  actor: ActorLike,
   locator: Locator,
-): Promise<void> {
-  if (await locator.isVisible().catch(() => false)) {
-    await actor.click(locator);
+): Promise<boolean> {
+  if (!(await locator.isVisible().catch(() => false))) {
+    return false;
   }
+  await locator.scrollIntoViewIfNeeded().catch(() => {});
+  await actor.click(locator);
+  return true;
 }
 
 scene(
@@ -238,138 +272,177 @@ scene(
     blurb: 'Budget calculator, multi-issuer RWA comparisons, live category filters, and Judge Proof verification.',
   },
   async ({ page, actor }) => {
+    const a = actor as unknown as ActorLike;
+
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.waitForLoadState('networkidle');
-    await page.waitForTimeout(600);
+    await a.beat(700);
 
-    // 1. Intro & Problem
-    await playBeatSequence(page, [
-      {
-        kicker: 'TRUEPRICE RWA · COINMARKETCAP API',
-        headline: 'Tokenized RWAs split prices across issuers & wrappers.',
-        subline: 'Raw tables never tell you what your budget actually buys.',
-        holdMs: 2800,
-      },
-      {
-        kicker: 'LIVE BUYING POWER',
-        headline: 'Turn live CoinMarketCap quotes into clear unit math.',
-        holdMs: 2200,
-      },
-    ]);
+    // 1. Short Intro + Full Dashboard Overview
+    await showBanner(page, {
+      kicker: 'TRUEPRICE RWA · COINMARKETCAP API',
+      headline: 'Clear RWA buying power across issuers & wrappers.',
+      subline: 'Live CoinMarketCap quotes turned into instant unit math.',
+      holdMs: 2500,
+      fullScreen: true,
+    });
 
     await showActionTag(page, {
       label: 'LIVE RWA DASHBOARD',
-      detail: 'Header, budget calculator & live asset comparison cards',
-      durationMs: 2500,
+      detail: 'Budget presets, custom spend input, asset cards & filters',
+      durationMs: 2400,
     });
 
-    // 2. Budget Calculator & Multi-Issuer Breakdowns
-    await showTextBeat(page, {
-      kicker: 'BUDGET CALCULATOR',
-      headline: 'Tap a preset or type any amount.',
-      subline: 'See exact unit counts across live tokenized assets.',
-      holdMs: 2500,
-    });
-
-    const btn50 = page.getByRole('button', { name: '$50', exact: true });
-    await clickIfVisible(actor, btn50);
-    await page.waitForTimeout(1000);
-
-    const btn500 = page.getByRole('button', { name: '$500', exact: true });
-    await clickIfVisible(actor, btn500);
-    await page.waitForTimeout(1000);
-
-    const btn1000 = page.getByRole('button', { name: '$1,000', exact: true });
-    await clickIfVisible(actor, btn1000);
-    await page.waitForTimeout(1100);
-
+    // 2. Budget Calculator & Custom $2,500 Input (with Zoom)
     const spendInput = page.locator('input[type="number"], input[inputmode="numeric"]').first();
+    const focusedCalc = await focusSafe(a, spendInput);
+
+    await showBanner(page, {
+      kicker: 'BUDGET CALCULATOR',
+      headline: 'Tap presets or enter a custom budget',
+      subline: 'Watch unit counts recalculate across tokenized RWAs',
+      holdMs: 1800,
+      fullScreen: false,
+    });
+
+    await clickIfVisible(a, page.getByRole('button', { name: '$50', exact: true }));
+    await a.beat(1100);
+
+    await clickIfVisible(a, page.getByRole('button', { name: '$500', exact: true }));
+    await a.beat(1100);
+
+    await clickIfVisible(a, page.getByRole('button', { name: '$1,000', exact: true }));
+    await a.beat(1100);
+
     if (await spendInput.isVisible().catch(() => false)) {
-      await actor.click(spendInput);
-      await spendInput.fill('2500');
-      await page.waitForTimeout(1200);
+      await a.click(spendInput);
+      await page.keyboard.press('Control+A').catch(() => {});
+      await page.keyboard.press('Meta+A').catch(() => {});
+      await page.keyboard.press('Backspace').catch(() => {});
+      await a.type('2500', 85);
+      await showActionTag(page, {
+        label: 'CUSTOM BUDGET: $2,500',
+        detail: 'Live unit math updates from your typed amount',
+        durationMs: 2200,
+      });
+      await a.beat(1000);
     }
 
-    await showTextBeat(page, {
-      kicker: 'ISSUER & TOKEN COMPARISON',
-      headline: 'Compare token wrappers & issuers side by side.',
-      subline: 'Lowest unit price is highlighted automatically.',
-      holdMs: 2500,
+    if (focusedCalc) {
+      await unfocusSafe(a);
+      await a.beat(500);
+    }
+
+    // 3. Multi-Issuer & Token Wrapper Comparisons (with Zoom)
+    await showBanner(page, {
+      kicker: 'ISSUER & WRAPPER COMPARISON',
+      headline: 'Compare wrappers & spot the lowest unit price',
+      subline: 'Different issuers & wrappers can represent different underlying amounts',
+      holdMs: 2100,
+      fullScreen: false,
     });
 
-    await page.evaluate(() => window.scrollBy({ top: 260, behavior: 'smooth' }));
-    await page.waitForTimeout(1000);
+    await page.evaluate(() => window.scrollBy({ top: 240, behavior: 'smooth' }));
+    await a.beat(900);
 
-    const goldCard = page.getByText(/gold/i).first();
-    await hoverIfVisible(actor, goldCard, 500);
+    const goldTarget = page.getByText(/gold/i).first();
+    const zoomedGold = await focusSafe(a, goldTarget);
+    await hoverIfVisible(a, goldTarget, 500);
     await showActionTag(page, {
       label: 'GOLD & METALS',
-      detail: 'Compare wrappers, issuers & lowest unit price',
-      durationMs: 1800,
+      detail: 'Side-by-side issuer & wrapper unit pricing',
+      durationMs: 2100,
     });
+    if (zoomedGold) {
+      await unfocusSafe(a);
+      await a.beat(450);
+    }
 
-    const appleCard = page.getByText(/apple/i).first();
-    await hoverIfVisible(actor, appleCard, 500);
+    const stockTarget = page.getByText(/apple|stock|equit/i).first();
+    const zoomedStock = await focusSafe(a, stockTarget);
+    await hoverIfVisible(a, stockTarget, 500);
     await showActionTag(page, {
-      label: 'COMPANY STOCKS',
-      detail: 'Different wrappers can represent different underlying amounts',
-      durationMs: 2000,
+      label: 'TOKENIZED EQUITIES',
+      detail: 'Compare wrapper unit costs & implied asset exposure',
+      durationMs: 2100,
     });
+    if (zoomedStock) {
+      await unfocusSafe(a);
+      await a.beat(450);
+    }
 
+    // 4. Live Category Filters
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'smooth' }));
-    await page.waitForTimeout(800);
+    await a.beat(800);
 
-    // 3. Live Filters & Resilient Data Handling
-    await showTextBeat(page, {
+    await showBanner(page, {
       kicker: 'LIVE CATEGORY FILTERS',
-      headline: 'Filter between live categories.',
-      subline: 'Only categories with usable quotes are shown.',
-      holdMs: 2400,
+      headline: 'Filter by active categories with usable quotes',
+      holdMs: 1800,
+      fullScreen: false,
     });
 
-    const goldFilter = page.getByRole('button', { name: /Gold|Metals/i }).first();
-    await clickIfVisible(actor, goldFilter);
-    await page.waitForTimeout(1800);
-
-    const stocksFilter = page.getByRole('button', { name: /Stocks|Equities/i }).first();
-    await clickIfVisible(actor, stocksFilter);
-    await page.waitForTimeout(1800);
-
-    const allFilter = page.getByRole('button', { name: /All/i }).first();
-    await clickIfVisible(actor, allFilter);
-    await page.waitForTimeout(1400);
-
-    // 4. Judge's Proof Drawer — Live CMC API Verification
-    await showTextBeat(page, {
-      kicker: "JUDGE'S PROOF DRAWER",
-      headline: 'Inspect live CoinMarketCap RWA API calls.',
-      subline: 'UTC fetch time, counts, URLs & sanitized JSON—API key stays on server.',
-      holdMs: 2800,
-    });
-
-    await page.evaluate(() =>
-      window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }),
-    );
-    await page.waitForTimeout(1000);
-
-    const judgesProofToggle = page.getByRole('button', { name: /Judge's Proof|Proof/i }).first();
-    await clickIfVisible(actor, judgesProofToggle);
-    await page.waitForTimeout(800);
-
-    await page.evaluate(() =>
-      window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }),
-    );
+    await clickIfVisible(a, page.getByRole('button', { name: /Gold|Metals/i }).first());
     await showActionTag(page, {
-      label: 'VERIFIED CMC ENDPOINTS',
-      detail: 'Server-side API key stays protected',
-      durationMs: 3600,
+      label: 'FILTER: GOLD & METALS',
+      detail: 'Showing active metals quotes',
+      durationMs: 1500,
+    });
+    await a.beat(900);
+
+    await clickIfVisible(a, page.getByRole('button', { name: /Stocks|Equities/i }).first());
+    await showActionTag(page, {
+      label: 'FILTER: COMPANY STOCKS',
+      detail: 'Showing active stock quotes',
+      durationMs: 1500,
+    });
+    await a.beat(900);
+
+    await clickIfVisible(a, page.getByRole('button', { name: /All/i }).first());
+    await showActionTag(page, {
+      label: 'FILTER: ALL LIVE ASSETS',
+      detail: 'Restoring full live RWA catalog',
+      durationMs: 1500,
+    });
+    await a.beat(900);
+
+    // 5. Judge's Proof Drawer — Expand & Scroll Into View
+    await showBanner(page, {
+      kicker: "JUDGE'S PROOF",
+      headline: 'Inspect live CoinMarketCap RWA API verification',
+      subline: 'UTC fetch timestamps, counts, endpoints & sanitized JSON',
+      holdMs: 2100,
+      fullScreen: false,
     });
 
-    await showTextBeat(page, {
+    const proofToggle = page.getByRole('button', { name: /Judge's Proof|Proof/i }).first();
+    if (await proofToggle.isVisible().catch(() => false)) {
+      await proofToggle.scrollIntoViewIfNeeded().catch(() => {});
+      await a.click(proofToggle);
+      await a.beat(700);
+      await page.evaluate(() => window.scrollBy({ top: 280, behavior: 'smooth' }));
+      await a.beat(900);
+      await focusSafe(a, proofToggle);
+      await showActionTag(page, {
+        label: "JUDGE'S PROOF EXPANDED",
+        detail: 'Server-side CoinMarketCap API key stays protected',
+        durationMs: 3200,
+      });
+      await unfocusSafe(a);
+    } else {
+      await page.evaluate(() =>
+        window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }),
+      );
+      await a.beat(1200);
+    }
+
+    // 6. Closing Beat
+    await showBanner(page, {
       kicker: 'TRUEPRICE RWA',
-      headline: 'Clear RWA buying power. Verified live data.',
-      subline: 'Powered by CoinMarketCap RWA API',
+      headline: 'Verified RWA math. Built on live CoinMarketCap data.',
+      subline: 'Clear buying power at a glance',
       holdMs: 2500,
+      fullScreen: true,
     });
   },
 );
