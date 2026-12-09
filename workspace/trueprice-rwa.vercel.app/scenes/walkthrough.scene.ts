@@ -1,5 +1,5 @@
 import { scene } from 'video-demo/scene';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 interface TextBeatOptions {
   kicker: string;
@@ -212,6 +212,25 @@ async function showActionTag(
   );
 }
 
+async function hoverIfVisible(
+  actor: { hover: (target: Locator, hold?: number) => Promise<void> },
+  locator: Locator,
+  hold = 400,
+): Promise<void> {
+  if (await locator.isVisible().catch(() => false)) {
+    await actor.hover(locator, hold);
+  }
+}
+
+async function clickIfVisible(
+  actor: { click: (target: Locator) => Promise<void> },
+  locator: Locator,
+): Promise<void> {
+  if (await locator.isVisible().catch(() => false)) {
+    await actor.click(locator);
+  }
+}
+
 scene(
   'walkthrough',
   {
@@ -253,19 +272,19 @@ scene(
     });
 
     const btn50 = page.getByRole('button', { name: '$50', exact: true });
-    await actor.click(btn50);
+    await clickIfVisible(actor, btn50);
     await page.waitForTimeout(1000);
 
     const btn500 = page.getByRole('button', { name: '$500', exact: true });
-    await actor.click(btn500);
+    await clickIfVisible(actor, btn500);
     await page.waitForTimeout(1000);
 
     const btn1000 = page.getByRole('button', { name: '$1,000', exact: true });
-    await actor.click(btn1000);
+    await clickIfVisible(actor, btn1000);
     await page.waitForTimeout(1100);
 
     const spendInput = page.locator('input[type="number"], input[inputmode="numeric"]').first();
-    if (await spendInput.isVisible()) {
+    if (await spendInput.isVisible().catch(() => false)) {
       await actor.click(spendInput);
       await spendInput.fill('2500');
       await page.waitForTimeout(1200);
@@ -281,16 +300,16 @@ scene(
     await page.evaluate(() => window.scrollBy({ top: 260, behavior: 'smooth' }));
     await page.waitForTimeout(1000);
 
-    const goldCard = page.locator('text=Gold').first();
-    await actor.move(goldCard);
+    const goldCard = page.getByText(/gold/i).first();
+    await hoverIfVisible(actor, goldCard, 500);
     await showActionTag(page, {
       label: 'GOLD & METALS',
       detail: 'Compare wrappers, issuers & lowest unit price',
       durationMs: 1800,
     });
 
-    const appleCard = page.locator('text=Apple Inc.').first();
-    await actor.move(appleCard);
+    const appleCard = page.getByText(/apple/i).first();
+    await hoverIfVisible(actor, appleCard, 500);
     await showActionTag(page, {
       label: 'COMPANY STOCKS',
       detail: 'Different wrappers can represent different underlying amounts',
@@ -308,16 +327,16 @@ scene(
       holdMs: 2400,
     });
 
-    const goldFilter = page.getByRole('button', { name: /Gold & Metals/i });
-    await actor.click(goldFilter);
+    const goldFilter = page.getByRole('button', { name: /Gold|Metals/i }).first();
+    await clickIfVisible(actor, goldFilter);
     await page.waitForTimeout(1800);
 
-    const stocksFilter = page.getByRole('button', { name: /Company Stocks/i });
-    await actor.click(stocksFilter);
+    const stocksFilter = page.getByRole('button', { name: /Stocks|Equities/i }).first();
+    await clickIfVisible(actor, stocksFilter);
     await page.waitForTimeout(1800);
 
-    const allFilter = page.getByRole('button', { name: /All Live Assets/i });
-    await actor.click(allFilter);
+    const allFilter = page.getByRole('button', { name: /All/i }).first();
+    await clickIfVisible(actor, allFilter);
     await page.waitForTimeout(1400);
 
     // 4. Judge's Proof Drawer — Live CMC API Verification
@@ -333,8 +352,8 @@ scene(
     );
     await page.waitForTimeout(1000);
 
-    const judgesProofToggle = page.getByRole('button', { name: /Judge's Proof/i }).first();
-    await actor.click(judgesProofToggle);
+    const judgesProofToggle = page.getByRole('button', { name: /Judge's Proof|Proof/i }).first();
+    await clickIfVisible(actor, judgesProofToggle);
     await page.waitForTimeout(800);
 
     await page.evaluate(() =>
